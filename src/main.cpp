@@ -194,6 +194,7 @@ int main() {
             ls::end_canvas();
             Image img = LoadImageFromTexture(game->canvas.texture);
             ImageFlipVertical(&img);
+            ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
             ExportImage(img, TextFormat("%s/gallery_%02d.png", dir, page));
             UnloadImage(img);
         }

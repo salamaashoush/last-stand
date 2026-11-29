@@ -45,6 +45,14 @@ inline Color enemy_body_color(EnemyType t) {
         return {196, 68, 72, 255};
     case EnemyType::Warlord:
         return {114, 82, 136, 255};
+    case EnemyType::Phantom:
+        return {128, 86, 212, 255};
+    case EnemyType::Juggernaut:
+        return {98, 102, 118, 255};
+    case EnemyType::Disruptor:
+        return {66, 168, 206, 255};
+    case EnemyType::Necromancer:
+        return {82, 128, 112, 255};
     case EnemyType::Count:
         break;
     }
@@ -59,6 +67,12 @@ inline Color enemy_blood_color(EnemyType t) {
         return {140, 60, 170, 255};
     case EnemyType::Healer:
         return {60, 180, 110, 255};
+    case EnemyType::Phantom:
+        return {145, 80, 230, 255};
+    case EnemyType::Disruptor:
+        return {70, 210, 245, 255};
+    case EnemyType::Necromancer:
+        return {80, 225, 165, 255};
     default:
         return {120, 20, 24, 255};
     }
@@ -101,13 +115,30 @@ struct Enemy {
     float charm{};
     float dash{};
     float telegraph_t{};
-    int telegraph_kind{}; // 0=none, 1=charge, 2=slam, 3=beam
+    int telegraph_kind{}; // 0=none, 1=charge, 2=slam, 3=beam, 4=meteor, 5=emp, 6=frostnova, 7=blink
     float telegraph_x{};
     bool burrowed{false};
     float burrow_timer{};
     float warlord_buff{};
     bool phase2{false};
+    bool phase3{false};
     bool enraged{false};
+    bool entering{false};
+    float phase_invuln{};
+    float freeze_immune{};
+    float plate_timer{};
+    float phase_blink_t{};
+    float phase_ghost_t{};
+    float soul_shield_t{};
+    float rift_cd{};
+    int power_cycle{};
+    bool is_clone{false};
+    float decoy_life{};
+    float ai_target_x{VIRTUAL_W * 0.5f};
+    float ai_rethink_t{};
+    float recent_dmg{};
+    float power_cds[4]{};
+    int combo_next{-1};
 };
 
 struct Bullet {
@@ -167,7 +198,20 @@ inline constexpr float LOOT_SIZE = 70.0f;
 inline constexpr float LOOT_SPEED = 42.0f;
 
 // Environmental zone placed by the stage's biome hazard or explosive/elemental abilities.
-enum class ZoneKind : uint8_t { IceSlick, LavaFissure, SporeCloud, Leyline, NapalmPool, Vortex };
+enum class ZoneKind : uint8_t {
+    IceSlick,
+    LavaFissure,
+    SporeCloud,
+    Leyline,
+    NapalmPool,
+    Vortex,
+    TidePool,
+    ConveyorLane,
+    ForgePad,
+    SoulAltar,
+    ChronoWell,
+    RiftPortal
+};
 
 struct StageZone {
     ZoneKind kind{ZoneKind::IceSlick};
@@ -178,6 +222,33 @@ struct StageZone {
     float charge{0.0f};    // 0..1 telegraph fill (e.g., lava eruption)
     float seed{0.0f};
     bool active{true};
+    float hp{0.0f};
+    float max_hp{0.0f};
+    float hit_flash{0.0f};
+    float respawn_t{0.0f};
+};
+
+// Telegraphed boss skyfall meteor/ice-lance strike with ground reticle warning.
+struct BossMeteor {
+    Vec2 target{};
+    float t{0.0f};
+    float duration{1.15f};
+    float radius{78.0f};
+    float damage{55.0f};
+    Color color{255, 115, 50, 255};
+    bool frost{false};
+    bool alive{true};
+};
+
+// Electric disruptor pulse fired at a wall turret by Disruptor enemies or EMP bosses.
+struct EmpBolt {
+    Vec2 pos{};
+    Vec2 target{};
+    int slot{0};
+    float speed{360.0f};
+    float jam_duration{3.5f};
+    Color color{90, 235, 255, 255};
+    bool alive{true};
 };
 
 // Telegraphed boss shockwave traveling down toward the wall or eye-beam sweep.
@@ -324,6 +395,7 @@ struct Turret {
     float aim{-PI / 2};
     float recoil{};
     float flame_timer{};
+    float jam_timer{};
     int target{-1};
 };
 
@@ -348,11 +420,13 @@ struct RunStatsTally {
     int max_combo{};
     float time{};
     double damage_dealt{};
+    double wall_damage_taken{};
 };
 
 struct Run {
     int stage{1};
     int wave{0};
+    DifficultyMode difficulty{DifficultyMode::Veteran};
     WavePhase phase{WavePhase::Intro};
     float phase_timer{2.2f};
     float wave_time{};
@@ -435,6 +509,10 @@ struct Run {
     std::vector<StageZone> zones;
     std::vector<BossWave> boss_waves;
     std::vector<BossBeam> boss_beams;
+    std::vector<BossMeteor> boss_meteors;
+    std::vector<EmpBolt> emp_bolts;
+    std::string boss_casting;
+    float boss_casting_t{0.0f};
 
     float plane_t{-1.0f};
     float plane_y{};
@@ -484,7 +562,7 @@ struct Run {
 
     bool boss_alive() const {
         for (const auto& e : enemies)
-            if (!e.dead && e.type == EnemyType::Boss) return true;
+            if (!e.dead && e.type == EnemyType::Boss && !e.is_clone) return true;
         return false;
     }
 };

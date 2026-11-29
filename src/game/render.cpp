@@ -153,6 +153,43 @@ void draw_dress(const Gfx& g, int biome, Vec2 c, float r, float ry, float time, 
                          Color{205, 160, 255, 235});
         break;
     }
+    case 6: {
+        // Sunken Abyss: glowing coral crown & sea-kelp crest.
+        Color coral{72, 230, 220, 255};
+        for (int k = -1; k <= 1; ++k) {
+            Vec2 base = c + Vec2{static_cast<float>(k) * r * 0.28f, -ry * 0.78f};
+            Vec2 tip = base + Vec2{static_cast<float>(k) * r * 0.22f, -r * (k == 0 ? 0.36f : 0.26f)};
+            line(base, tip, std::max(2.0f, r * 0.12f), darken(coral, 0.45f));
+            line(base, tip, std::max(1.5f, r * 0.08f), coral);
+            disc(g, tip, r * 0.09f, Color{190, 255, 245, 255});
+        }
+        break;
+    }
+    case 7: {
+        // Iron Foundry: brass cog & steam-plate headband.
+        Vec2 cog = c + Vec2{0, -ry * 0.86f};
+        DrawPoly(cog.to_raylib(), 6, r * 0.3f + 1.5f, time * 25.0f, Color{42, 34, 28, 255});
+        DrawPoly(cog.to_raylib(), 6, r * 0.28f, time * 25.0f, Color{218, 162, 68, 255});
+        disc(g, cog, r * 0.12f, Color{64, 52, 46, 255});
+        break;
+    }
+    case 8: {
+        // Necropolis: floating spectral soul flame above the brow.
+        Vec2 wisp = c + Vec2{0, -ry * 1.02f + std::sin(time * 5.0f + c.x) * r * 0.08f};
+        glow(g, wisp, r * 0.55f, Color{115, 245, 195, 125});
+        disc(g, wisp, r * 0.16f, Color{165, 255, 220, 235});
+        break;
+    }
+    case 9: {
+        // Cosmic Rift: twin orbiting starlight motes.
+        for (int k = 0; k < 2; ++k) {
+            float a = time * 3.5f + static_cast<float>(k) * PI + c.x * 0.05f;
+            Vec2 orb = c + Vec2{std::cos(a) * r * 0.72f, -ry * 0.88f + std::sin(a) * r * 0.16f};
+            glow(g, orb, r * 0.32f, Color{235, 120, 255, 150});
+            disc(g, orb, r * 0.10f, Color{255, 235, 255, 245});
+        }
+        break;
+    }
     default:
         break;
     }
@@ -281,14 +318,16 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
     Color rim = brighten(base, 0.3f);
     Color outline = darken(base, 0.78f);
     Color inside{46, 8, 14, 255};
-    float stride = (type == EnemyType::Runner || type == EnemyType::Berserker) ? 16.0f : 9.0f;
+    float stride =
+        (type == EnemyType::Runner || type == EnemyType::Berserker || type == EnemyType::Phantom) ? 16.0f : 9.0f;
     float step = frozen ? 0.0f : std::sin(anim * stride);
     float squash = type == EnemyType::Exploder ? 1.0f + std::sin(anim * 8.0f) * 0.07f : 1.0f - std::abs(step) * 0.035f;
     Vec2 c = p - Vec2{0, std::abs(step) * r * 0.06f};
     float ry = r * squash * (1.0f - 0.16f * hurt);
     float rw = r * (1.0f + 0.14f * hurt);
     float ow = std::max(2.0f, r * 0.1f);
-    bool big = type == EnemyType::Brute || type == EnemyType::Warlord || type == EnemyType::Berserker;
+    bool big = type == EnemyType::Brute || type == EnemyType::Warlord || type == EnemyType::Berserker ||
+               type == EnemyType::Juggernaut;
 
     if (type == EnemyType::Warlord) {
         // Tight local warlord command ring (wide 190px battlefield aura is rendered in ground pass).
@@ -531,6 +570,81 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
         jagged_mouth(g, c + Vec2{0, r * 0.42f}, r * 0.45f, r * 0.16f, outline, inside, 6, true);
         break;
     }
+    case EnemyType::Phantom: {
+        // Spectral Phase Wraith: shadowy void cowl, glowing violet eyes, crackling blink aura!
+        glow(g, c, r * 2.1f, Color{170, 90, 255, 110});
+        tri(c + Vec2{-r * 0.96f, r * 0.2f}, c + Vec2{r * 0.96f, r * 0.2f}, c + Vec2{0, -r * 1.32f}, outline);
+        tri(c + Vec2{-r * 0.82f, r * 0.12f}, c + Vec2{r * 0.82f, r * 0.12f}, c + Vec2{0, -r * 1.16f},
+            Color{56, 30, 102, 255});
+        ellipse(g, c + Vec2{0, -r * 0.05f}, r * 0.58f, r * 0.52f, Color{18, 10, 34, 255});
+        for (int side = -1; side <= 1; side += 2) {
+            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.26f, -r * 0.08f};
+            glow(g, e, r * 0.52f, Color{215, 115, 255, 210});
+            tri(e + Vec2{-r * 0.16f, -r * 0.06f}, e + Vec2{r * 0.16f, -r * 0.06f}, e + Vec2{0, r * 0.16f},
+                Color{245, 200, 255, 255});
+        }
+        break;
+    }
+    case EnemyType::Juggernaut: {
+        // Armored Iron Siege Ram: massive steel shoulder plates, glowing crimson furnace visor, spiked ram faceplate!
+        for (int side = -1; side <= 1; side += 2) {
+            Vec2 sp = c + Vec2{static_cast<float>(side) * r * 0.78f, -r * 0.28f};
+            DrawPoly(sp.to_raylib(), 6, r * 0.42f + 2.0f, 0, outline);
+            DrawPoly(sp.to_raylib(), 6, r * 0.42f, 0, Color{128, 134, 152, 255});
+            disc(g, sp, r * 0.14f, Color{220, 185, 95, 255});
+        }
+        Rectangle mask{c.x - r * 0.72f, c.y - r * 0.44f, r * 1.44f, r * 0.82f};
+        DrawRectangleRounded({mask.x - 2, mask.y - 2, mask.width + 4, mask.height + 4}, 0.28f, 4, outline);
+        DrawRectangleRounded(mask, 0.28f, 4, Color{84, 88, 102, 255});
+        DrawRectangleRounded({mask.x + 4, mask.y + r * 0.18f, mask.width - 8, r * 0.2f}, 0.5f, 4,
+                             Color{255, 115, 45, 255});
+        glow(g, {c.x, mask.y + r * 0.28f}, r * 0.75f, Color{255, 115, 40, 145});
+        // Iron ram spikes along lower jaw
+        for (int k = -1; k <= 1; ++k) {
+            Vec2 sb = c + Vec2{static_cast<float>(k) * r * 0.34f, r * 0.4f};
+            tri(sb + Vec2{-r * 0.12f, 0}, sb + Vec2{r * 0.12f, 0}, sb + Vec2{0, r * 0.36f}, Color{210, 215, 228, 255});
+        }
+        break;
+    }
+    case EnemyType::Disruptor: {
+        // EMP Saboteur: twin crackling Tesla coils & glowing cyan cyclops scanner!
+        glow(g, c, r * 2.0f, Color{80, 230, 255, 105});
+        for (int side = -1; side <= 1; side += 2) {
+            Vec2 base = c + Vec2{static_cast<float>(side) * r * 0.55f, -ry * 0.55f};
+            Vec2 tip = base + Vec2{static_cast<float>(side) * r * 0.35f, -r * 0.65f};
+            line(base, tip, std::max(2.5f, r * 0.14f), Color{42, 54, 68, 255});
+            glow(g, tip, r * 0.42f, Color{95, 240, 255, 210});
+            disc(g, tip, r * 0.15f, WHITE);
+        }
+        Rectangle vis{c.x - r * 0.62f, c.y - r * 0.26f, r * 1.24f, r * 0.36f};
+        DrawRectangleRounded(vis, 0.5f, 4, Color{22, 34, 48, 255});
+        float scan = std::sin(time * 7.0f + p.x) * r * 0.28f;
+        glow(g, {c.x + scan, vis.y + vis.height * 0.5f}, r * 0.44f, Color{90, 240, 255, 220});
+        disc(g, {c.x + scan, vis.y + vis.height * 0.5f}, r * 0.15f, WHITE);
+        jagged_mouth(g, c + Vec2{0, r * 0.42f}, r * 0.34f, r * 0.11f, outline, inside, 4, false);
+        break;
+    }
+    case EnemyType::Necromancer: {
+        // Bone Acolyte: dark crypt hood, skull faceplate, glowing soul-fire skull staff!
+        Color cowl{36, 46, 52, 255};
+        glow(g, c, r * 2.0f, Color{110, 245, 195, 95});
+        tri(c + Vec2{-r * 1.02f, r * 0.18f}, c + Vec2{r * 1.02f, r * 0.18f}, c + Vec2{0, -r * 1.38f}, outline);
+        tri(c + Vec2{-r * 0.88f, r * 0.12f}, c + Vec2{r * 0.88f, r * 0.12f}, c + Vec2{0, -r * 1.2f}, cowl);
+        disc(g, c + Vec2{0, -r * 0.05f}, r * 0.52f, Color{228, 224, 210, 255});
+        for (int side = -1; side <= 1; side += 2) {
+            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.22f, -r * 0.1f};
+            disc(g, e, r * 0.16f, Color{20, 26, 28, 255});
+            glow(g, e, r * 0.34f, Color{115, 255, 200, 210});
+            disc(g, e, r * 0.08f, Color{190, 255, 230, 255});
+        }
+        // Soul-lantern staff on right
+        Vec2 staff = c + Vec2{r * 1.04f, -r * 0.52f + std::sin(time * 4.5f) * r * 0.08f};
+        line(staff + Vec2{0, r * 1.3f}, staff, std::max(2.5f, r * 0.14f), Color{56, 48, 42, 255});
+        glow(g, staff, r * 0.7f, Color{115, 255, 200, 205});
+        disc(g, staff, r * 0.24f, Color{226, 224, 212, 255});
+        disc(g, staff, r * 0.12f, Color{115, 255, 200, 255});
+        break;
+    }
     case EnemyType::Flyer:
     case EnemyType::Barrel:
     case EnemyType::Boss:
@@ -538,11 +652,22 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
         break;
     }
 
-    if (!armored && type != EnemyType::Healer) draw_dress(g, biome, c, r, ry, time, big);
+    if (!armored && type != EnemyType::Healer && type != EnemyType::Phantom && type != EnemyType::Necromancer)
+        draw_dress(g, biome, c, r, ry, time, big);
     if (armored) {
-        ellipse(g, c + Vec2{0, -r * 0.55f}, r * 0.82f, r * 0.44f, Color{50, 54, 62, 255});
-        ellipse(g, c + Vec2{0, -r * 0.6f}, r * 0.74f, r * 0.36f, Color{150, 156, 170, 255});
-        ellipse(g, c + Vec2{-r * 0.22f, -r * 0.72f}, r * 0.26f, r * 0.1f, Color{235, 240, 250, 190});
+        if (type == EnemyType::Juggernaut) {
+            // Juggernaut already wears a heavy siege visor; reinforce with glowing shoulder bolts!
+            for (float sx : {-1.0f, 1.0f}) {
+                disc(g, c + Vec2{sx * r * 0.78f, -r * 0.14f}, r * 0.14f, Color{255, 195, 75, 240});
+            }
+        } else if (type == EnemyType::Phantom) {
+            // Sleek armored spectral hood rim without obscuring glowing eyes
+            ring(g, c + Vec2{0, -r * 0.12f}, r * 0.84f, Color{195, 185, 235, 210});
+        } else {
+            ellipse(g, c + Vec2{0, -r * 0.55f}, r * 0.82f, r * 0.44f, Color{50, 54, 62, 255});
+            ellipse(g, c + Vec2{0, -r * 0.6f}, r * 0.74f, r * 0.36f, Color{150, 156, 170, 255});
+            ellipse(g, c + Vec2{-r * 0.22f, -r * 0.72f}, r * 0.26f, r * 0.1f, Color{235, 240, 250, 190});
+        }
     }
     if (elite) {
         float cw = r * 0.5f;
@@ -640,6 +765,62 @@ void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, 
     Vec2 feet[2] = {p + Vec2{-rx * 0.42f, r * 0.95f + step * r * 0.06f},
                     p + Vec2{rx * 0.42f, r * 0.95f - step * r * 0.06f}};
 
+    // Biome-specific boss back-silhouette accents (tentacle fins, forge chimneys, lich mantle, cosmic rings!)
+    if (biome == 6) {
+        // Sunken Abyss: swaying abyssal tentacle-fins behind torso!
+        for (int side = -1; side <= 1; side += 2) {
+            float sx = static_cast<float>(side);
+            for (int t = 0; t < 2; ++t) {
+                float sway = std::sin(time * 3.2f + static_cast<float>(t) * 1.4f + sx) * r * 0.12f;
+                Vec2 b0 = c + Vec2{sx * rx * 0.72f, ry * (-0.35f + 0.48f * static_cast<float>(t))};
+                Vec2 b1 = b0 + Vec2{sx * r * 0.52f, -r * 0.18f + sway};
+                Vec2 b2 = b1 + Vec2{sx * r * 0.34f, r * 0.22f - sway * 0.8f};
+                line(b0, b1, r * 0.26f + ow, outline);
+                line(b1, b2, r * 0.16f + ow, outline);
+                line(b0, b1, r * 0.24f, darken(gen.body, 0.18f));
+                line(b1, b2, r * 0.14f, gen.accent);
+                disc(g, b2, r * 0.08f, brighten(gen.accent, 0.35f));
+            }
+        }
+    } else if (biome == 7) {
+        // Iron Foundry: twin heavy furnace exhaust chimneys rising behind shoulders!
+        for (int side = -1; side <= 1; side += 2) {
+            float sx = static_cast<float>(side);
+            Vec2 st = c + Vec2{sx * rx * 0.78f, -ry * 0.65f};
+            Rectangle ch{st.x - r * 0.14f, st.y - r * 0.62f, r * 0.28f, r * 0.62f};
+            DrawRectangleRounded({ch.x - ow * 0.6f, ch.y - ow * 0.6f, ch.width + ow * 1.2f, ch.height + ow * 1.2f},
+                                 0.2f, 4, outline);
+            DrawRectangleRounded(ch, 0.2f, 4, Color{78, 82, 92, 255});
+            DrawRectangleRec({ch.x - r * 0.04f, ch.y, ch.width + r * 0.08f, r * 0.12f}, Color{135, 138, 148, 255});
+            float pf = 0.6f + 0.4f * std::sin(time * 7.0f + sx * 2.0f);
+            glow(g, {st.x, ch.y - r * 0.08f}, r * 0.36f * pf, Color{255, 145, 45, 175});
+            disc(g, {st.x, ch.y - r * 0.05f}, r * 0.10f * pf, Color{255, 220, 110, 230});
+        }
+    } else if (biome == 8) {
+        // Necropolis: tattered shadowed lich mantle flaring behind shoulders!
+        for (int side = -1; side <= 1; side += 2) {
+            float sx = static_cast<float>(side);
+            float flutter = std::sin(time * 4.0f + sx) * r * 0.06f;
+            Vec2 m0 = c + Vec2{sx * rx * 0.45f, -ry * 0.55f};
+            Vec2 m1 = c + Vec2{sx * rx * 1.48f, ry * 0.42f + flutter};
+            Vec2 m2 = c + Vec2{sx * rx * 0.92f, ry * 1.02f - flutter};
+            tri(m0, m1, m2, outline);
+            tri(m0 + Vec2{0, ow}, m1 + Vec2{-sx * ow, 0}, m2 + Vec2{0, -ow}, Color{36, 30, 54, 235});
+            line(m1, m2, 2.2f, Color{120, 248, 200, 145});
+        }
+    } else if (biome == 9) {
+        // Cosmic Rift: glowing singularity halo & floating prismatic void shards!
+        float rot = time * 42.0f;
+        ring(g, c, r * 1.52f, with_alpha(gen.accent, 0.55f));
+        DrawPolyLinesEx(c.to_raylib(), 6, r * 1.44f, rot, 2.5f, Color{235, 125, 255, 145});
+        for (int k = 0; k < 4; ++k) {
+            float a = time * 1.6f + static_cast<float>(k) * (PI * 0.5f);
+            Vec2 sh = c + Vec2{std::cos(a) * rx * 1.38f, std::sin(a) * ry * 1.18f};
+            DrawPoly(sh.to_raylib(), 4, r * 0.17f, a * RAD2DEG, outline);
+            DrawPoly(sh.to_raylib(), 4, r * 0.13f, a * RAD2DEG, k % 2 == 0 ? Color{255, 215, 95, 240} : gen.accent);
+        }
+    }
+
     // Silhouette outline pass.
     for (const auto& f : feet) ellipse(g, f, r * 0.34f + ow, r * 0.2f + ow, outline);
     for (const auto& l : limbs) {
@@ -686,14 +867,40 @@ void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, 
              with_alpha(rim, 0.45f));
     }
 
-    if (gen.plates) {
+    if (gen.plates || biome == 7) {
         for (int k = -1; k <= 1; ++k) {
             Vec2 q =
                 c + Vec2{static_cast<float>(k) * rx * 0.5f, -ry * 0.5f + std::abs(static_cast<float>(k)) * ry * 0.18f};
             DrawPoly(q.to_raylib(), 6, r * 0.22f + ow * 0.6f, 30, outline);
-            DrawPoly(q.to_raylib(), 6, r * 0.22f, 30, Color{110, 112, 124, 255});
-            DrawPoly((q - Vec2{r * 0.04f, r * 0.05f}).to_raylib(), 6, r * 0.12f, 30, Color{170, 174, 188, 255});
+            DrawPoly(q.to_raylib(), 6, r * 0.22f, 30, biome == 7 ? Color{88, 92, 106, 255} : Color{110, 112, 124, 255});
+            DrawPoly((q - Vec2{r * 0.04f, r * 0.05f}).to_raylib(), 6, r * 0.12f, 30,
+                     biome == 7 ? Color{255, 175, 65, 235} : Color{170, 174, 188, 255});
         }
+    }
+    if (biome == 6) {
+        // Abyssal glowing bioluminescent gill stripes on flanks!
+        for (int side = -1; side <= 1; side += 2) {
+            float sx = static_cast<float>(side);
+            for (int gl = 0; gl < 3; ++gl) {
+                Vec2 g0 = c + Vec2{sx * rx * 0.62f, ry * (0.04f + 0.15f * static_cast<float>(gl))};
+                line(g0, g0 + Vec2{sx * r * 0.18f, -r * 0.05f}, std::max(2.0f, r * 0.045f), Color{105, 250, 245, 210});
+            }
+        }
+    }
+    if (biome == 8) {
+        // Necropolis: orbiting spectral soul wisps around the Dread-Lich!
+        for (int k = 0; k < 3; ++k) {
+            float a = time * 2.6f + static_cast<float>(k) * (2.0f * PI / 3.0f);
+            Vec2 wp = c + Vec2{std::cos(a) * rx * 1.18f, std::sin(a) * ry * 0.85f};
+            glow(g, wp, r * 0.34f, Color{115, 255, 200, 145});
+            disc(g, wp, r * 0.10f, Color{185, 255, 230, 245});
+        }
+    }
+    if (phase2 || enraged) {
+        // Glowing energy fissure cracks across the boss's hide in Phase 2 / Enrage!
+        Color crack = enraged ? Color{255, 130, 50, 215} : brighten(gen.accent, 0.25f);
+        line(c + Vec2{-rx * 0.55f, -ry * 0.2f}, c + Vec2{-rx * 0.18f, ry * 0.08f}, std::max(2.0f, r * 0.045f), crack);
+        line(c + Vec2{rx * 0.52f, -ry * 0.15f}, c + Vec2{rx * 0.16f, ry * 0.14f}, std::max(2.0f, r * 0.045f), crack);
     }
 
     // Scars.
@@ -816,8 +1023,10 @@ void draw_soldier(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
     Color dark{34, 34, 40, 255};
     Color metal{86, 88, 98, 255};
     Color skin{232, 184, 140, 255};
-    static const Color outfit[BIOME_COUNT] = {{96, 116, 64, 255}, {206, 178, 128, 255}, {236, 240, 248, 255},
-                                              {64, 62, 68, 255},  {74, 108, 72, 255},   {88, 72, 134, 255}};
+    static const Color outfit[BIOME_COUNT] = {
+        {96, 116, 64, 255}, {206, 178, 128, 255}, {236, 240, 248, 255}, {64, 62, 68, 255}, {74, 108, 72, 255},
+        {88, 72, 134, 255}, {52, 132, 146, 255},  {128, 106, 86, 255},  {76, 66, 98, 255}, {64, 52, 118, 255},
+    };
     Color uni = biome >= 0 && biome < BIOME_COUNT ? mix(def.uniform, outfit[biome], 0.3f) : def.uniform;
     Color uni_dark = darken(uni, 0.5f);
     float kick = recoil * S(3.0f);
@@ -891,6 +1100,25 @@ void draw_soldier(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
         break;
     case 5:
         ring(g, head, S(6.5f), Color{190, 145, 255, 200});
+        break;
+    case 6:
+        // Deep-sea diving visor
+        disc(g, head + Vec2{0, S(1.2f)}, S(3.5f), Color{95, 235, 240, 210});
+        ring(g, head, S(6.4f), Color{210, 175, 80, 220});
+        break;
+    case 7:
+        // Brass forge welding goggles
+        disc(g, head + Vec2{S(-2.5f), S(1.0f)}, S(2.0f), Color{255, 180, 65, 235});
+        disc(g, head + Vec2{S(2.5f), S(1.0f)}, S(2.0f), Color{255, 180, 65, 235});
+        break;
+    case 8:
+        // Crypt silver brow crest
+        ring(g, head, S(6.4f), Color{135, 245, 200, 195});
+        break;
+    case 9:
+        // Cosmic star visor
+        ring(g, head, S(6.6f), Color{235, 130, 255, 220});
+        disc(g, head + Vec2{0, S(-1.0f)}, S(1.6f), Color{255, 230, 140, 240});
         break;
     default:
         break;
@@ -1036,7 +1264,7 @@ void draw_wall_weather(const Run& run) {
             DrawCircleV({x + sway, WALL_TOP + 16.0f}, 3.0f, Color{150, 235, 85, 200});
         }
     } else if (th.biome == 5) {
-        // Glowing arcane trim & flanking rune pillars placed clear of turret slots (108, 276, 444, 612).
+        // Glowing arcane trim & flanking rune pillars placed clear of turret slots.
         float k = 0.55f + 0.45f * std::sin(t * 3.0f);
         Color rc = with_alpha(th.accent, 0.7f * k);
         line({0, WALL_TOP + 3}, {VIRTUAL_W, WALL_TOP + 3}, 3.0f, with_alpha(rc, 0.65f));
@@ -1044,6 +1272,34 @@ void draw_wall_weather(const Run& run) {
             DrawRectangleRec({x - 2.5f, WALL_TOP + 12, 5, 44}, rc);
             DrawCircleV({x, WALL_TOP + 34}, 7.0f * k, with_alpha(rc, 0.45f));
         }
+    } else if (th.biome == 6) {
+        // Sunken Abyss: swaying glowing kelp & rising seafoam along the seawall!
+        for (float x = 18; x < VIRTUAL_W; x += 48.0f) {
+            float sway = std::sin(t * 2.5f + x * 0.06f) * 5.0f;
+            line({x, WALL_TOP + 6}, {x + sway, WALL_TOP - 16.0f}, 3.5f, Color{54, 175, 165, 210});
+            DrawCircleV({x + sway, WALL_TOP - 18.0f}, 2.8f, Color{130, 250, 240, 195});
+        }
+    } else if (th.biome == 7) {
+        // Iron Foundry: glowing orange smelter exhaust vents along the bunker!
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (float x : {164.0f, 360.0f, 556.0f}) {
+            float k = 0.65f + 0.35f * std::sin(t * 6.0f + x);
+            DrawRectangleRec({x - 22, WALL_TOP + 22, 44, 10}, Color{255, 130, 40, static_cast<unsigned char>(170 * k)});
+        }
+        EndBlendMode();
+    } else if (th.biome == 8) {
+        // Crimson Necropolis: flickering emerald soul braziers!
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (float x : {164.0f, 360.0f, 556.0f}) {
+            float k = 0.65f + 0.35f * std::sin(t * 7.0f + x);
+            DrawCircleV({x, WALL_TOP - 12}, 14.0f * k, Color{115, 250, 195, static_cast<unsigned char>(115 * k)});
+        }
+        EndBlendMode();
+    } else if (th.biome == 9) {
+        // Cosmic Rift: pulsing prismatic starlight barrier line!
+        float k = 0.6f + 0.4f * std::sin(t * 4.0f);
+        line({0, WALL_TOP + 2}, {VIRTUAL_W, WALL_TOP + 2}, 3.5f,
+             Color{235, 125, 255, static_cast<unsigned char>(185 * k)});
     }
     // Fortress banners fluttering along the battlements.
     for (float x : {164.0f, 360.0f, 556.0f}) {
@@ -1224,6 +1480,28 @@ void draw_wall(const Run& run) {
             DrawRectangleRec(m, brighten(stone, 0.12f));
             DrawRectangleLinesEx(m, 2.0f, Color{205, 165, 90, 220});
             DrawPoly({m.x + m.width * 0.5f, m.y - 5}, 4, 6.5f, 0, Color{195, 145, 255, 235});
+        } else if (b.biome == 6) {
+            // Sunken Abyss: coral-crested seawall merlons
+            DrawRectangleRec(m, brighten(stone, 0.10f));
+            DrawRectangleLinesEx(m, 2.0f, Color{42, 92, 108, 220});
+            tri({m.x + 8, m.y}, {m.x + m.width - 8, m.y}, {m.x + m.width * 0.5f, m.y - 11}, Color{80, 235, 225, 230});
+        } else if (b.biome == 7) {
+            // Iron Foundry: riveted brass-trimmed bunker shields
+            DrawRectangleRec(m, Color{84, 86, 98, 255});
+            DrawRectangleRec({m.x, m.y, m.width, 5}, Color{220, 165, 65, 240});
+            DrawRectangleLinesEx(m, 2.0f, Color{34, 34, 42, 255});
+        } else if (b.biome == 8) {
+            // Necropolis: spiked wrought-iron crypt battlements
+            DrawRectangleRec(m, darken(stone, 0.12f));
+            DrawRectangleLinesEx(m, 2.0f, Color{115, 245, 195, 175});
+            tri({m.x + 4, m.y}, {m.x + 14, m.y}, {m.x + 9, m.y - 12}, Color{48, 46, 60, 255});
+            tri({m.x + m.width - 14, m.y}, {m.x + m.width - 4, m.y}, {m.x + m.width - 9, m.y - 12},
+                Color{48, 46, 60, 255});
+        } else if (b.biome == 9) {
+            // Cosmic Rift: levitating prism crystal battlements
+            DrawRectangleRec(m, darken(stone, 0.08f));
+            DrawRectangleLinesEx(m, 2.0f, Color{235, 125, 255, 210});
+            DrawPoly({m.x + m.width * 0.5f, m.y - 8}, 4, 7.5f, 0, Color{255, 210, 85, 245});
         } else {
             DrawRectangleRec(m, brighten(stone, 0.15f));
             DrawRectangleLinesEx(m, 2.0f, darken(stone, 0.35f));
@@ -1241,17 +1519,20 @@ void draw_wall(const Run& run) {
             p = q;
         }
     }
-    // Below half health the wall burns; more fires the closer it is to falling.
-    int fires = ratio < 0.5f ? 1 + static_cast<int>((0.5f - ratio) * 12.0f) : 0;
+    // Below half health the wall burns with layered flickering flames along the battlements.
+    int fires = ratio < 0.5f ? 1 + static_cast<int>((0.5f - ratio) * 10.0f) : 0;
     Rng fire_rng{99};
     BeginBlendMode(BLEND_ADDITIVE);
     for (int k = 0; k < fires; ++k) {
-        Vec2 p{fire_rng.uniform(30, VIRTUAL_W - 30), WALL_TOP + fire_rng.uniform(2, 30)};
-        float flick = 0.7f + 0.3f * std::sin(run.time * (11.0f + static_cast<float>(k)) + static_cast<float>(k));
-        DrawEllipse(static_cast<int>(p.x), static_cast<int>(p.y - 10 * flick), 14 * flick, 22 * flick,
-                    Color{255, 90, 20, 150});
-        DrawEllipse(static_cast<int>(p.x), static_cast<int>(p.y - 6 * flick), 8 * flick, 14 * flick,
-                    Color{255, 200, 80, 200});
+        Vec2 p{fire_rng.uniform(38, VIRTUAL_W - 38), WALL_TOP + fire_rng.uniform(-2, 8)};
+        float flick = 0.78f + 0.22f * std::sin(run.time * (11.0f + static_cast<float>(k)) + static_cast<float>(k));
+        float sway = std::sin(run.time * 8.0f + static_cast<float>(k) * 2.1f) * 4.5f;
+        DrawCircleV({p.x, p.y - 4.0f}, 18.0f * flick, Color{255, 75, 18, 85});
+        tri({p.x - 11.0f * flick, p.y + 3.0f}, {p.x + 11.0f * flick, p.y + 3.0f}, {p.x + sway, p.y - 28.0f * flick},
+            Color{255, 92, 22, 165});
+        tri({p.x - 6.5f * flick, p.y + 2.0f}, {p.x + 6.5f * flick, p.y + 2.0f},
+            {p.x + sway * 0.7f, p.y - 19.0f * flick}, Color{255, 198, 65, 210});
+        DrawCircleV({p.x, p.y - 4.0f * flick}, 4.5f * flick, Color{255, 245, 185, 220});
     }
     EndBlendMode();
     draw_wall_weather(run);
@@ -1473,6 +1754,12 @@ void draw_turrets(Game& game, const Run& run) {
         } else {
             float charge = 1.0f - std::clamp(t.cooldown / turret_interval(t.type, t.level), 0.0f, 1.0f);
             draw_turret(g, t.type, t.level, p, t.aim, t.recoil, game.time + static_cast<float>(s), charge);
+            if (t.jam_timer > 0.0f) {
+                float flick = 0.55f + 0.45f * std::sin(game.time * 22.0f + static_cast<float>(s));
+                ring(g, p, 36.0f + 3.0f * flick, Color{95, 235, 255, static_cast<unsigned char>(210 * flick)});
+                disc(g, p, 24.0f, Color{15, 35, 55, 145});
+                text(g, "EMP", p + Vec2{0, -1}, 16, Color{150, 245, 255, 255}, Align::Center, true);
+            }
         }
         if (selected) ring(g, p, 44 + std::sin(game.time * 8) * 2, Color{255, 255, 255, 230});
     }
@@ -1878,6 +2165,62 @@ void draw_ambient(Game& game, const Theme& th, float time) {
         }
         EndBlendMode();
         break;
+    case Weather::Bubbles:
+        for (int i = 0; i < 48; i += step) {
+            float fi = static_cast<float>(i);
+            float x = std::fmod(fi * 117.0f + std::sin(time * 1.4f + fi) * 24.0f, VIRTUAL_W);
+            float y = WALL_TOP - std::fmod(fi * 181.0f + time * (32.0f + std::fmod(fi * 9.0f, 28.0f)), WALL_TOP);
+            float br = 2.5f + std::fmod(fi * 1.7f, 4.5f);
+            DrawCircleLinesV({x, y}, br, Color{165, 245, 255, 165});
+            disc(g, {x - br * 0.3f, y - br * 0.3f}, br * 0.25f, Color{240, 255, 255, 180});
+        }
+        break;
+    case Weather::Sparks:
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (int i = 0; i < 44; i += step) {
+            float fi = static_cast<float>(i);
+            float x = std::fmod(fi * 127.0f + time * 42.0f + std::sin(time * 2.0f + fi) * 28.0f, VIRTUAL_W);
+            float y = std::fmod(fi * 193.0f + time * (55.0f + std::fmod(fi * 7.0f, 35.0f)), WALL_TOP);
+            line({x, y}, {x - 5.0f, y - 9.0f}, 2.2f, Color{255, 185, 65, 195});
+            glow(g, {x, y}, 5.5f, Color{255, 130, 40, 150});
+        }
+        EndBlendMode();
+        break;
+    case Weather::Souls:
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (int i = 0; i < 32; i += step) {
+            float fi = static_cast<float>(i);
+            float x = std::fmod(fi * 149.0f + std::sin(time * 0.9f + fi) * 38.0f, VIRTUAL_W);
+            float y = WALL_TOP - std::fmod(fi * 211.0f + time * (20.0f + std::fmod(fi * 5.0f, 18.0f)), WALL_TOP);
+            float pulse = 0.5f + 0.5f * std::sin(time * 3.0f + fi);
+            glow(g, {x, y}, 9.0f + 3.0f * pulse, Color{115, 248, 198, static_cast<unsigned char>(145 * pulse)});
+        }
+        EndBlendMode();
+        break;
+    case Weather::Meteors:
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (int i = 0; i < 46; i += step) {
+            float fi = static_cast<float>(i);
+            float x = std::fmod(fi * 131.0f + std::sin(time * 0.5f + fi) * 18.0f, VIRTUAL_W);
+            float y = std::fmod(fi * 223.0f + time * (16.0f + std::fmod(fi * 4.0f, 14.0f)), WALL_TOP);
+            float tw = 0.4f + 0.6f * std::sin(time * 4.0f + fi * 1.7f);
+            Color sc = (i % 3 == 0) ? Color{255, 210, 85, static_cast<unsigned char>(185 * tw)}
+                                    : Color{235, 120, 255, static_cast<unsigned char>(185 * tw)};
+            glow(g, {x, y}, 5.5f, sc);
+        }
+        for (int i = 0; i < 4; ++i) {
+            float fi = static_cast<float>(i);
+            float ph = std::fmod(time * 0.55f + fi * 0.27f, 1.0f);
+            if (ph < 0.35f) {
+                float k = ph / 0.35f;
+                float sx = 80.0f + fi * 170.0f + k * 210.0f;
+                float sy = HUD_TOP + 30.0f + fi * 130.0f + k * 140.0f;
+                line({sx - 28.0f, sy - 18.0f}, {sx, sy}, 2.4f,
+                     Color{255, 225, 145, static_cast<unsigned char>(180 * (1.0f - k))});
+            }
+        }
+        EndBlendMode();
+        break;
     case Weather::Clear:
         break;
     }
@@ -2212,8 +2555,20 @@ const std::vector<FieldProp>& field_props(const Theme& th) {
         case 4:
             kind = roll < 45 ? Prop::SwampShroom : roll < 74 ? Prop::Log : Prop::DeadTree;
             break;
-        default:
+        case 5:
             kind = roll < 40 ? Prop::ArcaneCircle : roll < 76 ? Prop::CrystalSpire : Prop::Pillar;
+            break;
+        case 6:
+            kind = roll < 45 ? Prop::CrystalSpire : roll < 75 ? Prop::Pillar : Prop::Skull;
+            break;
+        case 7:
+            kind = roll < 45 ? Prop::Vent : roll < 78 ? Prop::Pillar : Prop::Fence;
+            break;
+        case 8:
+            kind = roll < 42 ? Prop::Grave : roll < 72 ? Prop::DeadTree : Prop::Skull;
+            break;
+        default:
+            kind = roll < 45 ? Prop::CrystalSpire : roll < 80 ? Prop::ArcaneCircle : Prop::Pillar;
             break;
         }
         cached.push_back({at, kind});
@@ -2276,6 +2631,8 @@ void draw_field_prop(Game& game, const Theme& th, const FieldProp& fp, Rng& rng)
         prop_crystal_spire(g, fp.at, rng,
                            th.biome == 3   ? Color{255, 95, 45, 255}
                            : th.biome == 5 ? Color{178, 125, 255, 255}
+                           : th.biome == 6 ? Color{72, 232, 224, 255}
+                           : th.biome == 9 ? Color{235, 115, 255, 255}
                                            : Color{145, 222, 255, 255});
         break;
     case Prop::ArcaneCircle:
@@ -2359,6 +2716,42 @@ void draw_decor(Game& game, const Theme& th, Vec2 at, Rng& rng) {
         tri(at + Vec2{-w * 0.45f, 0}, at + Vec2{w * 0.45f, 0}, at + Vec2{0, -h + 4}, ob);
         line(at + Vec2{0, -h * 0.72f}, at + Vec2{0, -h * 0.22f}, 2.5f, Color{190, 140, 255, 220});
         glow(g, at + Vec2{0, -h * 0.5f}, 26.0f, Color{170, 115, 255, 85});
+        return;
+    }
+    case Decor::Coral: {
+        Color cc = rng.chance(0.5f) ? Color{68, 224, 215, 255} : Color{255, 118, 150, 255};
+        glow(g, at - Vec2{0, 14}, 32.0f, with_alpha(cc, 0.30f));
+        for (int k = -1; k <= 1; ++k) {
+            float h = rng.uniform(22, 42);
+            Vec2 tip = at + Vec2{static_cast<float>(k) * 14.0f, -h};
+            line(at, tip, 9.0f, darken(cc, 0.45f));
+            line(at, tip, 6.0f, cc);
+            disc(g, tip, 5.0f, brighten(cc, 0.25f));
+        }
+        return;
+    }
+    case Decor::Gears: {
+        float r = rng.uniform(16, 28);
+        Color brass = rng.chance(0.5f) ? Color{192, 140, 62, 255} : Color{112, 116, 128, 255};
+        DrawPoly((at + Vec2{3, 5}).to_raylib(), 8, r, 0, Color{0, 0, 0, 75});
+        DrawPoly(at.to_raylib(), 8, r + 2, 15, darken(brass, 0.55f));
+        DrawPoly(at.to_raylib(), 8, r, 15, brass);
+        disc(g, at, r * 0.4f, Color{42, 38, 40, 255});
+        return;
+    }
+    case Decor::Graves: {
+        prop_gravestone(g, at, rng);
+        glow(g, at - Vec2{0, 18}, 22.0f, Color{115, 245, 195, 70});
+        return;
+    }
+    case Decor::Asteroids: {
+        float r = rng.uniform(15, 28);
+        float rot = rng.uniform(0, 60);
+        Color rock{56, 46, 86, 255};
+        glow(g, at, r * 1.6f, Color{225, 115, 255, 65});
+        DrawPoly(at.to_raylib(), 6, r + 2, rot, Color{24, 16, 42, 255});
+        DrawPoly(at.to_raylib(), 6, r, rot, rock);
+        DrawPoly((at - Vec2{r * 0.2f, r * 0.2f}).to_raylib(), 6, r * 0.5f, rot, Color{135, 95, 195, 185});
         return;
     }
     case Decor::Rocks:
@@ -2528,6 +2921,76 @@ void build_ground(Game& game, const Theme& th) {
             for (float y = HUD_TOP + 32.0f; y < VIRTUAL_H - 32.0f; y += 128.0f) {
                 line({x, y}, {x, y + 64.0f}, 2.0f, Color{155, 115, 240, 42});
                 DrawPoly({x, y + 32.0f}, 4, 6.0f, 0, Color{170, 130, 250, 58});
+            }
+        }
+    } else if (th.biome == 6) {
+        // Sunken Abyss: ocean floor caustic wave ribbons & glowing coral shelves.
+        for (float y = HUD_TOP + 20.0f; y < VIRTUAL_H - 20.0f; y += 92.0f) {
+            for (float x = 0.0f; x < VIRTUAL_W; x += 30.0f) {
+                float dy = std::sin(x * 0.018f + y * 0.015f) * 14.0f;
+                float dy2 = std::sin((x + 30.0f) * 0.018f + y * 0.015f) * 14.0f;
+                line({x, y + dy}, {x + 30.0f, y + dy2}, 5.0f, Color{90, 225, 235, 38});
+            }
+        }
+        for (int i = 0; i < 6; ++i) {
+            Vec2 p{rng.uniform(70, VIRTUAL_W - 70), rng.uniform(HUD_TOP + 80, WALL_TOP - 90)};
+            float rx = rng.uniform(36, 62);
+            ellipse(g, p, rx, rx * 0.45f, Color{18, 52, 72, 165});
+            ellipse(g, p, rx * 0.65f, rx * 0.25f, Color{48, 168, 182, 80});
+        }
+    } else if (th.biome == 7) {
+        // Iron Foundry: riveted steel floorplates, brass seams & glowing smelter grates!
+        Color seam = darken(th.dark, 0.35f);
+        for (float y = HUD_TOP; y < VIRTUAL_H; y += 80.0f) {
+            line({0, y}, {VIRTUAL_W, y}, 2.5f, seam);
+            for (float x = 0.0f; x < VIRTUAL_W; x += 90.0f) {
+                line({x, y}, {x, y + 80.0f}, 2.5f, seam);
+                disc(g, {x + 10, y + 10}, 2.4f, Color{150, 145, 138, 130});
+                disc(g, {x + 80, y + 10}, 2.4f, Color{150, 145, 138, 130});
+            }
+        }
+        for (int i = 0; i < 5; ++i) {
+            Vec2 p{rng.uniform(70, VIRTUAL_W - 70), rng.uniform(HUD_TOP + 80, WALL_TOP - 100)};
+            DrawRectangleRec({p.x - 28, p.y - 16, 56, 32}, Color{42, 34, 32, 220});
+            for (int b = -2; b <= 2; ++b) {
+                line({p.x + static_cast<float>(b) * 10.0f, p.y - 14}, {p.x + static_cast<float>(b) * 10.0f, p.y + 14},
+                     2.0f, Color{255, 125, 40, 165});
+            }
+        }
+    } else if (th.biome == 8) {
+        // Crimson Necropolis: cracked catacomb flagstones & spectral moss fissures!
+        Color seam = darken(th.dark, 0.35f);
+        for (float y = HUD_TOP; y < VIRTUAL_H; y += 56.0f) {
+            line({0, y}, {VIRTUAL_W, y}, 1.8f, with_alpha(seam, 0.65f));
+            for (float x = (static_cast<int>(y / 56) % 2) * 36.0f; x < VIRTUAL_W; x += 72.0f) {
+                line({x, y}, {x, y + 56.0f}, 1.8f, with_alpha(seam, 0.65f));
+            }
+        }
+        for (int i = 0; i < 7; ++i) {
+            Vec2 p{rng.uniform(50, VIRTUAL_W - 50), rng.uniform(HUD_TOP + 60, WALL_TOP - 70)};
+            for (int sgm = 0; sgm < 4; ++sgm) {
+                Vec2 q = p + Vec2{rng.uniform(-40, 40), rng.uniform(-25, 30)};
+                line(p, q, 3.0f, Color{105, 240, 185, 85});
+                p = q;
+            }
+        }
+    } else if (th.biome == 9) {
+        // Cosmic Rift: deep nebula starfield clouds & shattered prismatic void rifts!
+        for (int i = 0; i < 180; ++i) {
+            Vec2 sp{rng.uniform(0, VIRTUAL_W), rng.uniform(0, VIRTUAL_H)};
+            float sr = rng.uniform(1.0f, 2.8f);
+            Color sc = (i % 4 == 0)   ? Color{255, 225, 130, 195}
+                       : (i % 3 == 0) ? Color{235, 130, 255, 180}
+                                      : Color{185, 230, 255, 175};
+            disc(g, sp, sr, sc);
+        }
+        for (int i = 0; i < 6; ++i) {
+            Vec2 p{rng.uniform(50, VIRTUAL_W - 50), rng.uniform(HUD_TOP + 50, WALL_TOP - 70)};
+            for (int sgm = 0; sgm < 5; ++sgm) {
+                Vec2 q = p + Vec2{rng.uniform(-46, 46), rng.uniform(-32, 32)};
+                line(p, q, 5.0f, Color{190, 70, 255, 85});
+                line(p, q, 1.8f, Color{255, 220, 140, 165});
+                p = q;
             }
         }
     }
@@ -2839,6 +3302,76 @@ void draw_stage_zones(Game& game, const Run& run) {
             }
             break;
         }
+        case ZoneKind::TidePool: {
+            float pulse = 0.7f + 0.3f * std::sin(t * 4.0f);
+            ellipse(g, z.pos, z.radius, z.radius * 0.74f, Color{34, 142, 164, 110});
+            DrawEllipseLines(static_cast<int>(z.pos.x), static_cast<int>(z.pos.y), z.radius, z.radius * 0.74f,
+                             Color{90, 245, 240, static_cast<unsigned char>(195 * pulse)});
+            disc(g, z.pos, 10.0f * pulse, Color{160, 255, 250, 210});
+            break;
+        }
+        case ZoneKind::ConveyorLane: {
+            float half_h = std::min(155.0f, z.radius * 2.4f);
+            float top = z.pos.y - half_h;
+            float bot = z.pos.y + half_h;
+            Rectangle tr{z.pos.x - z.radius, top, z.radius * 2.0f, bot - top};
+            DrawRectangleRounded(tr, 0.12f, 4, Color{34, 38, 48, 175});
+            DrawRectangleRec({tr.x, tr.y, 7.0f, tr.height}, Color{72, 76, 88, 220});
+            DrawRectangleRec({tr.x + tr.width - 7.0f, tr.y, 7.0f, tr.height}, Color{72, 76, 88, 220});
+            DrawRectangleRec({tr.x, tr.y, tr.width, 6.0f}, Color{235, 170, 52, 210});
+            DrawRectangleRec({tr.x, tr.y + tr.height - 6.0f, tr.width, 6.0f}, Color{235, 170, 52, 210});
+            DrawRectangleRoundedLinesEx(tr, 0.12f, 4, 2.5f, Color{240, 178, 62, 185});
+            float scroll = std::fmod(t * 95.0f, 38.0f);
+            for (float cy = tr.y + 10.0f + scroll; cy < tr.y + tr.height - 20.0f; cy += 38.0f) {
+                line({z.pos.x - z.radius * 0.56f, cy}, {z.pos.x, cy + 14.0f}, 3.5f, Color{255, 195, 72, 185});
+                line({z.pos.x + z.radius * 0.56f, cy}, {z.pos.x, cy + 14.0f}, 3.5f, Color{255, 195, 72, 185});
+            }
+            break;
+        }
+        case ZoneKind::ForgePad: {
+            float pulse = 0.65f + 0.35f * std::sin(t * 4.0f);
+            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius, t * 20.0f, 2.5f, Color{255, 155, 55, 185});
+            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius * 0.62f, -t * 25.0f, 2.0f, Color{255, 215, 95, 180});
+            text(g, "+FIRE", z.pos, 17, Color{255, 215, 135, static_cast<unsigned char>(200 * pulse)}, Align::Center,
+                 false);
+            break;
+        }
+        case ZoneKind::SoulAltar: {
+            if (z.respawn_t > 0.0f) {
+                disc(g, z.pos, 20.0f, Color{34, 34, 44, 150});
+                DrawCircleLinesV(z.pos.to_raylib(), 22.0f, Color{115, 245, 195, 95});
+                text(g, std::format("{:.0f}s", z.respawn_t), z.pos, 14, Color{150, 220, 195, 180}, Align::Center,
+                     false);
+            } else {
+                float pulse = 0.65f + 0.35f * std::sin(t * 4.5f);
+                DrawCircleLinesV(z.pos.to_raylib(), z.radius,
+                                 Color{115, 248, 198, static_cast<unsigned char>(115 * pulse)});
+                Color ob = z.hit_flash > 0.0f ? WHITE : Color{62, 74, 86, 255};
+                DrawPoly((z.pos + Vec2{0, 6}).to_raylib(), 6, 26.0f, 0, Color{18, 22, 28, 230});
+                DrawPoly(z.pos.to_raylib(), 6, 22.0f, 0, ob);
+                DrawPoly(z.pos.to_raylib(), 4, 11.0f, t * 40.0f, Color{125, 255, 205, 245});
+                if (z.max_hp > 0.0f) {
+                    bar({z.pos.x - 28, z.pos.y - 34, 56, 7}, std::clamp(z.hp / z.max_hp, 0.0f, 1.0f),
+                        Color{120, 255, 200, 255}, Color{0, 0, 0, 165});
+                }
+            }
+            break;
+        }
+        case ZoneKind::ChronoWell: {
+            float rot = t * 24.0f;
+            DrawCircleV(z.pos.to_raylib(), z.radius, Color{65, 175, 235, 34});
+            DrawCircleLinesV(z.pos.to_raylib(), z.radius, Color{115, 225, 255, 195});
+            DrawPolyLinesEx(z.pos.to_raylib(), 8, z.radius * 0.65f, rot, 2.0f, Color{165, 235, 255, 170});
+            text(g, "SLOW", z.pos, 15, Color{185, 245, 255, 185}, Align::Center, false);
+            break;
+        }
+        case ZoneKind::RiftPortal: {
+            float rot = t * 55.0f;
+            disc(g, z.pos, z.radius * 0.52f, Color{24, 10, 44, 210});
+            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius * 0.92f, rot, 3.0f, Color{235, 115, 255, 220});
+            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius * 0.58f, -rot * 1.4f, 2.2f, Color{255, 210, 95, 200});
+            break;
+        }
         case ZoneKind::NapalmPool:
             break;
         }
@@ -2881,7 +3414,23 @@ void draw_stage_zones(Game& game, const Run& run) {
             glow(g, z.pos, z.radius * 1.3f, Color{165, 80, 255, static_cast<unsigned char>(140 * fade)});
             break;
         }
+        case ZoneKind::TidePool:
+            glow(g, z.pos, z.radius * 1.15f, Color{75, 235, 230, 68});
+            break;
+        case ZoneKind::ForgePad:
+            glow(g, z.pos, z.radius * 1.25f, Color{255, 145, 45, 82});
+            break;
+        case ZoneKind::SoulAltar:
+            if (z.respawn_t <= 0.0f) glow(g, z.pos, z.radius * 0.9f, Color{110, 245, 195, 65});
+            break;
+        case ZoneKind::ChronoWell:
+            glow(g, z.pos, z.radius * 1.15f, Color{100, 210, 255, 62});
+            break;
+        case ZoneKind::RiftPortal:
+            glow(g, z.pos, z.radius * 1.35f, Color{225, 95, 255, 105});
+            break;
         case ZoneKind::IceSlick:
+        case ZoneKind::ConveyorLane:
             break;
         }
     }
@@ -3085,7 +3634,58 @@ void render_world(Game& game) {
                  Color{255, 200, 70, static_cast<unsigned char>(180 * flash)});
         } else if (e.telegraph_kind == 3) {
             line(e.pos, {e.pos.x, WALL_TOP}, 3.5f, Color{255, 80, 170, static_cast<unsigned char>(170 + 70 * flash)});
+        } else if (e.telegraph_kind == 4) {
+            ring(g, e.pos, e.radius * (1.1f + 0.8f * flash), Color{255, 120, 50, 210});
+        } else if (e.telegraph_kind == 5) {
+            ring(g, e.pos, e.radius * (1.15f + 0.7f * flash), Color{95, 235, 255, 220});
+        } else if (e.telegraph_kind == 6) {
+            ring(g, e.pos, e.radius * (1.2f + 0.8f * flash), Color{145, 240, 255, 225});
+        } else if (e.telegraph_kind == 7) {
+            // Phase Blink origin + destination warning rings!
+            ring(g, e.pos, e.radius * 1.15f, Color{215, 120, 255, static_cast<unsigned char>(180 * flash)});
+            Vec2 dest{std::clamp(e.telegraph_x, e.radius + 24.0f, VIRTUAL_W - e.radius - 24.0f), e.pos.y + 30.0f};
+            ring(g, dest, e.radius * (0.75f + 0.35f * flash), Color{225, 130, 255, 225});
+            line(e.pos, dest, 3.0f, Color{215, 120, 255, 145});
         }
+    }
+
+    // Telegraphed Boss Meteor / Ice Lance skyfalls!
+    for (const auto& m : run.boss_meteors) {
+        if (!m.alive || m.t < 0.0f) continue;
+        float k = std::clamp(m.t / m.duration, 0.0f, 1.0f);
+        Color rim = m.frost ? Color{135, 240, 255, 255} : m.color;
+        DrawCircleV(m.target.to_raylib(), m.radius, with_alpha(rim, 0.22f + 0.22f * k));
+        ring(g, m.target, m.radius, with_alpha(rim, 0.85f));
+        ring(g, m.target, m.radius * (1.0f - k * 0.82f), Color{255, 248, 200, 240});
+        // Crosshair ticks so danger zone is unmistakable!
+        for (int a = 0; a < 4; ++a) {
+            float ang = static_cast<float>(a) * (PI * 0.5f);
+            Vec2 d{std::cos(ang), std::sin(ang)};
+            line(m.target + d * (m.radius * 0.72f), m.target + d * (m.radius * 1.08f), 3.0f, Color{255, 240, 195, 225});
+        }
+        // Blazing falling comet/ice-lance streaking diagonally down into the reticle!
+        float fall_h = (1.0f - k) * 460.0f;
+        Vec2 mp = m.target + Vec2{(1.0f - k) * 95.0f, -fall_h};
+        Vec2 tail = mp + Vec2{38.0f, -110.0f};
+        BeginBlendMode(BLEND_ADDITIVE);
+        glow(g, mp, m.frost ? 36.0f : 44.0f, with_alpha(rim, 0.85f));
+        line(mp, tail, 18.0f, with_alpha(rim, 0.55f));
+        line(mp, mp + Vec2{22.0f, -64.0f}, 9.0f, Color{255, 240, 175, 225});
+        EndBlendMode();
+        disc(g, mp, m.frost ? 12.0f : 16.0f, m.frost ? Color{180, 248, 255, 255} : rim);
+        disc(g, mp, 7.5f, WHITE);
+    }
+
+    // Traveling EMP Disruptor Bolts!
+    if (!run.emp_bolts.empty()) {
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (const auto& eb : run.emp_bolts) {
+            if (!eb.alive) continue;
+            glow(g, eb.pos, 26.0f, with_alpha(eb.color, 0.85f));
+            disc(g, eb.pos, 8.0f, WHITE);
+            ring(g, eb.pos, 14.0f + 3.0f * std::sin(game.time * 24.0f), eb.color);
+        }
+        EndBlendMode();
     }
 
     // Warlord tactical 190px ground aura rings drawn cleanly beneath all enemies.
@@ -3137,7 +3737,22 @@ void render_world(Game& game) {
         if (e->type == EnemyType::Boss) {
             const BossGenome& gen = e->mini_boss ? run.mini_boss : run.boss;
             draw_boss(g, gen, run.theme.biome, e->pos, e->radius, e->anim, e->flash, e->enraged, game.time,
-                      e->shield_max > 0.0f ? std::max(0.0f, e->shield_hp / e->shield_max) : 0.0f, e->phase2);
+                      e->shield_max > 0.0f ? std::max(0.0f, e->shield_hp / e->shield_max) : 0.0f,
+                      e->phase2 || e->phase3);
+            if (e->entering || e->phase_invuln > 0.0f) {
+                float p = 0.6f + 0.4f * std::sin(game.time * 18.0f);
+                ring(g, e->pos, e->radius * (1.35f + 0.1f * p),
+                     Color{255, 235, 145, static_cast<unsigned char>(210 * p)});
+            }
+            if (e->plate_timer > 0.0f) {
+                DrawPolyLinesEx(e->pos.to_raylib(), 6, e->radius * 1.32f, game.time * 24.0f, 4.5f,
+                                Color{245, 210, 110, 230});
+            }
+            if (e->is_clone) {
+                ring(g, e->pos, e->radius * 1.24f, Color{225, 130, 255, 200});
+                text(g, "MIRAGE", e->pos + Vec2{0, -e->radius - 14}, 14, Color{230, 155, 255, 225}, Align::Center,
+                     false);
+            }
             continue;
         }
         if (e->type == EnemyType::Flyer) continue;
@@ -3150,6 +3765,14 @@ void render_world(Game& game) {
             draw_heart(e->pos + Vec2{0, -e->radius - 14 + bob}, std::max(4.0f, e->radius * 0.28f),
                        Color{255, 110, 160, 230});
         }
+        if (e->soul_shield_t > 0.0f) {
+            ring(g, e->pos, e->radius * 1.26f, Color{120, 255, 205, 195});
+        }
+        if (e->phase_ghost_t > 0.0f) {
+            glow(g, e->pos, e->radius * 2.0f, Color{205, 120, 255, 160});
+            ring(g, e->pos, e->radius * 1.35f, Color{235, 175, 255, 210});
+            continue;
+        }
         float rage_k = e->type == EnemyType::Berserker ? std::clamp(1.0f - e->hp / e->max_hp, 0.0f, 1.0f) : 0.0f;
         draw_monster(g, e->type, e->pos, e->radius, e->anim, e->flash, e->slow_timer > 0.0f, e->elite, game.time,
                      e->shield_max > 0.0f ? std::max(0.0f, e->shield_hp / e->shield_max) : 0.0f, e->shield_flash,
@@ -3159,7 +3782,8 @@ void render_world(Game& game) {
             (e->type == EnemyType::Brute || e->type == EnemyType::Spitter || e->type == EnemyType::Exploder ||
              e->type == EnemyType::Splitter || e->type == EnemyType::Shielder || e->type == EnemyType::Healer ||
              e->type == EnemyType::Burrower || e->type == EnemyType::Berserker || e->type == EnemyType::Warlord ||
-             e->elite || e->mini_boss) &&
+             e->type == EnemyType::Phantom || e->type == EnemyType::Juggernaut || e->type == EnemyType::Disruptor ||
+             e->type == EnemyType::Necromancer || e->elite || e->mini_boss) &&
             e->hp < e->max_hp && !e->burrowed;
         if (show_bar && !(e->type == EnemyType::Boss && !e->mini_boss)) {
             float w = e->radius * 1.8f;

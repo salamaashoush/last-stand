@@ -49,10 +49,11 @@ void page_enemies(Game& game) {
     for (int c = 0; c < 4; ++c) label(game, cols[c], 150.0f + static_cast<float>(c) * 160.0f, 76);
     for (int t = 0; t < static_cast<int>(EnemyType::Count); ++t) {
         auto type = static_cast<EnemyType>(t);
-        float y = 114.0f + static_cast<float>(t) * 82.0f;
-        float r = base_stats(type).radius * (type == EnemyType::Boss ? 0.45f : 0.85f);
-        const char* names[] = {"WALKER", "RUNNER", "BRUTE", "EXPLODER", "SPITTER",  "SHIELDER",  "SPLITTER",
-                               "FLYER",  "BARREL", "BOSS",  "HEALER",   "BURROWER", "BERSERKER", "WARLORD"};
+        float y = 104.0f + static_cast<float>(t) * 64.0f;
+        float r = base_stats(type).radius * (type == EnemyType::Boss ? 0.30f : 0.72f);
+        const char* names[] = {"WALKER",    "RUNNER",  "BRUTE",   "EXPLODER",   "SPITTER",   "SHIELDER",
+                               "SPLITTER",  "FLYER",   "BARREL",  "BOSS",       "HEALER",    "BURROWER",
+                               "BERSERKER", "WARLORD", "PHANTOM", "JUGGERNAUT", "DISRUPTOR", "NECROMANCER"};
         text(game.gfx, names[t], {8, y}, 13, LABEL, Align::Left, false);
         for (int c = 0; c < 4; ++c) {
             Vec2 p{150.0f + static_cast<float>(c) * 160.0f, y};
@@ -267,10 +268,10 @@ void page_cards(Game& game) {
     }
 }
 
-constexpr int THEME_SAMPLES[2][4] = {{1, 2, 3, 4}, {5, 6, 7, 10}};
+constexpr int THEME_SAMPLES[3][4] = {{1, 2, 3, 4}, {5, 6, 7, 10}, {11, 12, 13, 19}};
 
 void page_themes(Game& game, int set) {
-    backdrop("STAGE THEMES  (name, weather, night, decor, lock, enemy tint)");
+    backdrop(set == 2 ? "NEW BIOMES  (STAGES 11-20)" : "STAGE THEMES  (name, weather, night, decor, lock, enemy tint)");
     for (int i = 0; i < 4; ++i) {
         Theme th = make_theme(THEME_SAMPLES[set][i]);
         auto& run = fresh_run(game);
@@ -283,10 +284,16 @@ void page_themes(Game& game, int set) {
         begin_scissor(0, band_top, VIRTUAL_W, 300);
         begin_camera(cam);
         draw_backdrop(game, th, game.time);
+        EnemyType sample_enemies[4] = {
+            set == 2 ? EnemyType::Phantom : EnemyType::Walker,
+            set == 2 ? EnemyType::Juggernaut : EnemyType::Runner,
+            set == 2 ? EnemyType::Disruptor : EnemyType::Brute,
+            set == 2 ? EnemyType::Necromancer : EnemyType::Exploder,
+        };
         for (int k = 0; k < 4; ++k) {
-            draw_monster(game.gfx, static_cast<EnemyType>(k), {200.0f + static_cast<float>(k) * 90.0f, WALL_TOP - 120},
-                         22, 0.2f, 0, false, false, game.time, 0, 0, false, th.enemy_tint, th.enemy_tint_amount,
-                         th.biome);
+            draw_monster(game.gfx, sample_enemies[k], {180.0f + static_cast<float>(k) * 95.0f, WALL_TOP - 120},
+                         base_stats(sample_enemies[k]).radius * 0.85f, 0.2f, 0, false, false, game.time, 0, 0, false,
+                         th.enemy_tint, th.enemy_tint_amount, th.biome);
         }
         Loot l;
         l.kind = LootKind::Soldiers;
@@ -295,7 +302,7 @@ void page_themes(Game& game, int set) {
         l.amount = 8;
         l.hp = 60;
         l.max_hp = 100;
-        l.pos = {600, WALL_TOP - 130};
+        l.pos = {620, WALL_TOP - 130};
         draw_night(th);
         draw_night_lights(game, run);
         draw_wall(run);
@@ -304,53 +311,110 @@ void page_themes(Game& game, int set) {
         begin_camera(cam);
         draw_loot(game, l);
         end_camera();
-        const char* weather[] = {"CLEAR", "SNOW",      "RAIN",   "LEAVES",   "EMBERS",
-                                 "DUST",  "FIREFLIES", "SPORES", "STARLIGHT"};
+        const char* weather[] = {"CLEAR",  "SNOW",      "RAIN",    "LEAVES", "EMBERS", "DUST",   "FIREFLIES",
+                                 "SPORES", "STARLIGHT", "BUBBLES", "SPARKS", "SOULS",  "METEORS"};
         const char* locks[] = {"ICE", "CRATE", "STONE", "CAGE", "CRYSTAL"};
-        const char* decor[] = {"TREES", "ROCKS", "BONES", "CRYSTALS", "RUINS", "OBELISKS"};
-        DrawRectangle(0, static_cast<int>(band_top), VIRTUAL_W, 30, Color{0, 0, 0, 150});
+        const char* decor[] = {"TREES",    "ROCKS", "BONES", "CRYSTALS", "RUINS",
+                               "OBELISKS", "CORAL", "GEARS", "GRAVES",   "ASTEROIDS"};
+        DrawRectangle(0, static_cast<int>(band_top), VIRTUAL_W, 30, Color{0, 0, 0, 165});
         text(game.gfx,
              std::format("STAGE {}: {}  |  {}{}  |  {}  |  LOCK {}", th.key, th.name,
                          weather[static_cast<int>(th.weather)], th.night > 0 ? " NIGHT" : "",
                          decor[static_cast<int>(th.decor)], locks[static_cast<int>(th.lock)]),
-             {8, band_top + 15}, 16, WHITE, Align::Left, false);
+             {8, band_top + 15}, 15, WHITE, Align::Left, false);
     }
 }
 
-void page_bosses(Game& game) {
-    backdrop("HANDCRAFTED CAMPAIGN BOSSES  (10 signature bosses + Endless)");
-    int keys[] = {1, 2, 3, 4, 6, 7, 8, 10};
+void page_bosses(Game& game, bool act_two = false) {
+    backdrop(act_two ? "CAMPAIGN BOSSES ACT III-IV  (Stages 11-20)" : "CAMPAIGN BOSSES ACT I-II  (Stages 1-10)");
+    const int keys_a[8] = {1, 2, 3, 4, 6, 7, 8, 10};
+    const int keys_b[8] = {11, 12, 13, 15, 16, 18, 19, 20};
+    const int* keys = act_two ? keys_b : keys_a;
     for (int i = 0; i < 8; ++i) {
         Theme th = make_theme(keys[i]);
         BossGenome gen = make_boss(keys[i], false);
         float x = 190.0f + static_cast<float>(i % 2) * 340.0f;
-        float y = 190.0f + static_cast<float>(i / 2) * 290.0f;
+        float y = 188.0f + static_cast<float>(i / 2) * 290.0f;
         draw_boss(game.gfx, gen, th.biome, {x, y}, 70, 0.3f, 0, i == 7, game.time, i == 2 ? 0.8f : 0.0f, i == 7);
-        text_fit(game.gfx, gen.name, {x, y + 118}, 20, 320, Color{255, 200, 120, 255});
+        text_fit(game.gfx, std::format("S{}: {}", keys[i], gen.name), {x, y + 114}, 19, 320, Color{255, 200, 120, 255});
         std::string powers;
         for (int k = 0; k < gen.power_count; ++k) {
             if (k) powers += " + ";
             powers += boss_power_name(gen.powers[static_cast<size_t>(k)]);
         }
-        text_fit(game.gfx, powers, {x, y + 142}, 15, 320, LABEL, false);
+        text_fit(game.gfx, powers, {x, y + 138}, 14, 320, LABEL, false);
     }
 }
 
+void page_new_walls_hazards(Game& game) {
+    backdrop("NEW BIOME WALLS (6-9) + NEW STAGE HAZARDS");
+    int stages[4] = {11, 12, 13, 19};
+    for (int i = 0; i < 4; ++i) {
+        auto& run = fresh_run(game);
+        run.theme = make_theme(stages[i]);
+        run.time = 1.6f;
+        run.squad = {UnitType::Rifleman, UnitType::Gunner};
+        run.stats.wall_max = 1600.0f;
+        run.wall_hp = run.stats.wall_max * (i == 2 ? 0.55f : 1.0f);
+        float band_top = 60.0f + static_cast<float>(i) * 185.0f;
+        Camera2D cam{};
+        cam.zoom = 1.0f;
+        cam.offset = {0, band_top - (WALL_TOP - 45.0f)};
+        begin_scissor(0, band_top, VIRTUAL_W, 180);
+        begin_camera(cam);
+        DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, run.theme.ground);
+        draw_wall(run);
+        end_camera();
+        EndScissorMode();
+        DrawRectangle(0, static_cast<int>(band_top), 260, 24, Color{0, 0, 0, 160});
+        text(game.gfx, std::format("S{} BIOME {} WALL", stages[i], run.theme.biome), {8, band_top + 12}, 14, WHITE,
+             Align::Left, false);
+    }
+    // Bottom band: showcase all 6 new ZoneKind hazards in isolation!
+    auto& run = fresh_run(game);
+    run.theme = make_theme(20);
+    run.time = 1.8f;
+    float hy = 985.0f;
+    DrawRectangle(0, 810, VIRTUAL_W, 470, Color{26, 28, 40, 255});
+    label(game, "NEW HAZARDS: TIDE / CONVEYOR / FORGE / SOUL ALTAR / CHRONO / RIFT", 360, 835, 14);
+    ZoneKind zks[6] = {ZoneKind::TidePool,  ZoneKind::ConveyorLane, ZoneKind::ForgePad,
+                       ZoneKind::SoulAltar, ZoneKind::ChronoWell,   ZoneKind::RiftPortal};
+    const char* znames[6] = {"TIDE POOL", "CONVEYOR", "FORGE PAD", "SOUL ALTAR", "CHRONO WELL", "RIFT PORTAL"};
+    for (int k = 0; k < 6; ++k) {
+        float zx = 130.0f + static_cast<float>(k % 3) * 230.0f;
+        float zy = hy + static_cast<float>(k / 3) * 180.0f;
+        StageZone z;
+        z.kind = zks[k];
+        z.pos = {zx, zy};
+        z.radius = zks[k] == ZoneKind::ConveyorLane ? 28.0f : 58.0f;
+        z.timer = 8.0f;
+        z.max_life = 10.0f;
+        z.charge = 0.6f;
+        z.seed = static_cast<float>(k) * 1.7f;
+        z.hp = 180.0f;
+        z.max_hp = 240.0f;
+        run.zones.push_back(z);
+        label(game, znames[k], zx, zy + 74.0f, 13);
+    }
+    draw_stage_zones(game, run);
+}
+
 void page_outfits(Game& game) {
-    backdrop("THEME OUTFITS  (6 biomes)");
-    const char* names[] = {"GRASS", "DESERT", "SNOW", "ASH", "MIRE", "ASTRAL"};
+    backdrop("THEME OUTFITS  (10 biomes)");
+    const char* names[BIOME_COUNT] = {"GRASS",  "DESERT", "SNOW",  "ASH",   "MIRE",
+                                      "ASTRAL", "ABYSS",  "FORGE", "CRYPT", "COSMIC"};
     for (int b = 0; b < BIOME_COUNT; ++b) {
-        float y = 148.0f + static_cast<float>(b) * 198.0f;
-        text(game.gfx, names[b], {8, y - 62}, 16, LABEL, Align::Left, false);
+        float y = 112.0f + static_cast<float>(b) * 116.0f;
+        text(game.gfx, names[b], {8, y - 34}, 15, LABEL, Align::Left, false);
         for (int t = 0; t < 4; ++t) {
             auto type = static_cast<EnemyType>(t);
-            draw_monster(game.gfx, type, {58.0f + static_cast<float>(t) * 68.0f, y}, base_stats(type).radius * 0.95f,
+            draw_monster(game.gfx, type, {58.0f + static_cast<float>(t) * 62.0f, y}, base_stats(type).radius * 0.72f,
                          0.3f, 0, false, false, game.time, 0, 0, false, WHITE, 0, b);
         }
         for (int u = 0; u < UNIT_COUNT; ++u) {
             draw_soldier(game.gfx,
-                         {360.0f + static_cast<float>(u % 4) * 92.0f, y - 34.0f + static_cast<float>(u / 4) * 76.0f}, 0,
-                         static_cast<UnitType>(u), 1.85f, game.time, b);
+                         {350.0f + static_cast<float>(u % 4) * 92.0f, y - 18.0f + static_cast<float>(u / 4) * 44.0f}, 0,
+                         static_cast<UnitType>(u), 1.35f, game.time, b);
         }
     }
 }
@@ -481,17 +545,95 @@ MissionsState g_missions;
 } // namespace
 
 int gallery_page_count() {
-    return 23;
+    return 27;
 }
 
 // Everything that renders into an offscreen target (ground textures, decals) happens here,
 // before the caller binds the canvas, because raylib texture modes cannot nest.
 void gallery_prepare(Game& game, int page) {
     game.meta.last_daily_day = today_index();
-    if (page == 6 || page == 16) {
-        for (int k : THEME_SAMPLES[page == 6 ? 0 : 1]) build_ground(game, make_theme(k));
+    if (page == 6 || page == 16 || page == 23) {
+        int set = page == 6 ? 0 : page == 16 ? 1 : 2;
+        for (int k : THEME_SAMPLES[set]) build_ground(game, make_theme(k));
     }
     switch (page) {
+    case 26: {
+        // Live Boss Battle showcase on Stage 20 (The Singularity) with Nightmare difficulty,
+        // Phase 2 boss, mirage clone, meteor skyfalls, EMP bolt, new enemies, and Cosmic Rift hazards.
+        game.request = {20, false, DifficultyMode::Nightmare};
+        start_run(game);
+        auto& run = *game.run;
+        run.phase = WavePhase::Fighting;
+        run.wave = 10;
+        run.soldiers = 48;
+        run.squad = {UnitType::Rifleman, UnitType::Gunner, UnitType::Cryo, UnitType::Volt};
+        run.hint_timer = 0.0f;
+        int vis = visible_soldiers(run.soldiers);
+        for (int i = 0; i < MAX_VISIBLE_SOLDIERS; ++i)
+            run.soldier_off_cur[static_cast<size_t>(i)] = soldier_offset(i, std::max(1, vis), run.formation);
+        run.coins = 850;
+        run.turrets[0] = {TurretType::Laser, 4};
+        run.turrets[1] = {TurretType::Frost, 3};
+        run.turrets[1].jam_timer = 2.8f;
+        run.turrets[2] = {TurretType::Tesla, 4};
+        run.turrets[3] = {TurretType::Missile, 3};
+        build_ground(game, run.theme);
+        // Spawn Stage 20 Boss (OMEGA SINGULARITY) in Phase 2 + Mirage Clone + new enemies!
+        Enemy boss;
+        boss.type = EnemyType::Boss;
+        boss.pos = {VIRTUAL_W * 0.5f, 340.0f};
+        boss.radius = base_stats(EnemyType::Boss).radius;
+        boss.max_hp = 240000.0f;
+        boss.hp = 105000.0f;
+        boss.phase2 = true;
+        boss.enraged = true;
+        boss.shield_max = 40000.0f;
+        boss.shield_hp = 22000.0f;
+        boss.telegraph_kind = 5;
+        boss.telegraph_t = 0.72f;
+        boss.anim = 1.4f;
+        run.enemies.push_back(boss);
+        Enemy clone = boss;
+        clone.is_clone = true;
+        clone.pos = {185.0f, 390.0f};
+        clone.hp = clone.max_hp = 30000.0f;
+        clone.shield_hp = 0.0f;
+        clone.telegraph_kind = 0;
+        clone.decoy_life = 6.0f;
+        run.enemies.push_back(clone);
+        EnemyType adds[4] = {EnemyType::Phantom, EnemyType::Juggernaut, EnemyType::Disruptor, EnemyType::Necromancer};
+        for (int i = 0; i < 4; ++i) {
+            Enemy e;
+            e.type = adds[i];
+            e.pos = {135.0f + static_cast<float>(i) * 150.0f, 560.0f + static_cast<float>(i % 2) * 80.0f};
+            e.radius = base_stats(e.type).radius;
+            e.hp = e.max_hp = 5000.0f;
+            if (e.type == EnemyType::Juggernaut) e.armor = 0.55f;
+            run.enemies.push_back(e);
+        }
+        run.boss_meteors.push_back({{210.0f, WALL_TOP - 50.0f}, 0.65f, 1.15f, 82.0f, 75.0f, Color{255, 105, 45, 255}});
+        run.boss_meteors.push_back({{515.0f, WALL_TOP - 25.0f}, 0.40f, 1.15f, 82.0f, 75.0f, Color{155, 110, 255, 255}});
+        run.emp_bolts.push_back(
+            {{435.0f, 560.0f}, {TURRET_SLOT_X[2], TURRET_Y}, 2, 360.0f, 3.5f, Color{90, 235, 255, 255}});
+        StageZone cw;
+        cw.kind = ZoneKind::ChronoWell;
+        cw.pos = {160.0f, 720.0f};
+        cw.radius = 68.0f;
+        cw.timer = 7.0f;
+        cw.max_life = 10.0f;
+        run.zones.push_back(cw);
+        StageZone rp;
+        rp.kind = ZoneKind::RiftPortal;
+        rp.pos = {565.0f, 690.0f};
+        rp.radius = 48.0f;
+        rp.timer = 7.0f;
+        rp.max_life = 10.0f;
+        run.zones.push_back(rp);
+        run.boss_casting = "METEOR RAIN!";
+        run.boss_casting_t = 1.4f;
+        run.time = 4.2f;
+        break;
+    }
     case 7:
     case 8:
     case 9:
@@ -541,9 +683,12 @@ void gallery_prepare(Game& game, int page) {
         g_missions.enter(game);
         break;
     case 12:
-        game.result = {
-            true, false, 1, 10, 3, 180, 3, true, {"NEW TURRET: TESLA", "NEW WEAPON: GUNNER", "SQUAD SLOT 2 UNLOCKED!"},
-            {}};
+        game.result = {true, false,
+                       1,    DifficultyMode::Veteran,
+                       10,   3,
+                       180,  3,
+                       true, {"NEW TURRET: TESLA", "NEW WEAPON: GUNNER", "SQUAD SLOT 2 UNLOCKED!"},
+                       {}};
         game.result.tally.kills = 1423;
         game.result.tally.max_soldiers = 211;
         game.result.tally.max_combo = 64;
@@ -584,8 +729,21 @@ void render_gallery(Game& game, int page) {
     case 16:
         page_themes(game, 1);
         break;
+    case 23:
+        page_themes(game, 2);
+        break;
     case 17:
-        page_bosses(game);
+        page_bosses(game, false);
+        break;
+    case 24:
+        page_bosses(game, true);
+        break;
+    case 25:
+        page_new_walls_hazards(game);
+        break;
+    case 26:
+        render_world(game);
+        render_hud(game);
         break;
     case 18:
         page_outfits(game);

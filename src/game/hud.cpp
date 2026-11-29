@@ -486,11 +486,12 @@ void draw_pause(Game& game) {
     Rectangle r{56, 170, 608, 886};
     panel(r, PANEL_FILL, PANEL_EDGE, 0.06f, 4.0f);
     text(g, "PAUSED", {VIRTUAL_W * 0.5f, 218}, 54, GOLD_TINT);
-    std::string sub = run.endless
-                          ? std::format("ENDLESS  -  WAVE {}  (BEST {})", std::max(1, run.wave),
-                                        std::max<long long>(run.wave, game.meta.stat(Lifetime::BestEndlessWave)))
-                          : std::format("STAGE {}  -  {}  (WAVE {}/{})", run.stage, run.theme.name,
-                                        std::max(1, run.wave), WAVES_PER_STAGE);
+    std::string sub =
+        run.endless
+            ? std::format("ENDLESS [{}]  -  WAVE {}  (BEST {})", difficulty_name(run.difficulty), std::max(1, run.wave),
+                          std::max<long long>(run.wave, game.meta.stat(Lifetime::BestEndlessWave)))
+            : std::format("STAGE {} [{}]  -  {}  (WAVE {}/{})", run.stage, difficulty_name(run.difficulty),
+                          run.theme.name, std::max(1, run.wave), WAVES_PER_STAGE);
     text_fit(g, sub, {VIRTUAL_W * 0.5f, 258}, 18, 540, Color{200, 215, 240, 255}, false);
 
     // Live Battle Stats & Active Build Snapshot Card (borderless soft fill — no nested borders)
@@ -679,40 +680,72 @@ void render_hud(Game& game) {
              30 + std::min(20.0f, static_cast<float>(run.combo) * 0.05f), with_alpha(c, 0.4f + 0.6f * k));
     }
 
-    // Enhanced Boss HUD Bar: Name + Phase 2 badge + HP bar with 50% phase notch + Shield bar + Power pills!
+    // Enhanced Boss HUD Bar: Name + Phase 2/3 badge + HP bar with phase notches + Shield bar + Power pills + Cast
+    // alert!
     for (const auto& e : run.enemies) {
-        if (e.dead || e.type != EnemyType::Boss) continue;
+        if (e.dead || e.type != EnemyType::Boss || e.is_clone) continue;
         float y = HUD_TOP + (run.combo >= 10 ? 68.0f : 22.0f);
         const BossGenome& genome = e.mini_boss ? run.mini_boss : run.boss;
-        std::string bname = e.phase2 ? std::format("{}  [PHASE 2]", genome.name) : genome.name;
-        text_fit(g, bname, {VIRTUAL_W * 0.5f, y}, 25, 560,
-                 e.enraged  ? Color{255, 60, 40, 255}
-                 : e.phase2 ? genome.accent
-                            : Color{255, 130, 105, 255});
+        std::string tag = e.entering           ? "  [ENTERING]"
+                          : e.phase_invuln > 0 ? "  [TRANSFORMING]"
+                          : e.plate_timer > 0  ? "  [IRONCLAD]"
+                          : e.phase3           ? "  [FINAL STAND]"
+                          : e.phase2           ? "  [PHASE 2]"
+                                               : "";
+        std::string bname = genome.name + tag;
+        text_fit(g, bname, {VIRTUAL_W * 0.5f, y}, 24, 580,
+                 e.enraged || e.phase3 ? Color{255, 65, 45, 255}
+                 : e.plate_timer > 0   ? Color{245, 210, 110, 255}
+                 : e.phase2            ? genome.accent
+                                       : Color{255, 130, 105, 255});
         Rectangle hb{86, y + 18, 548, 22};
-        bar(hb, e.hp / e.max_hp, e.phase2 ? Color{235, 70, 50, 255} : Color{220, 50, 50, 255}, Color{0, 0, 0, 180});
-        // 50% phase threshold notch on full bosses.
+        Color bar_col = e.entering || e.phase_invuln > 0 ? Color{245, 210, 100, 255}
+                        : e.plate_timer > 0              ? Color{215, 175, 85, 255}
+                        : e.phase3                       ? Color{255, 55, 45, 255}
+                        : e.phase2                       ? Color{235, 70, 50, 255}
+                                                         : Color{220, 50, 50, 255};
+        bar(hb, e.hp / e.max_hp, bar_col, Color{0, 0, 0, 180});
+        // Phase transition notches on full bosses (50% Phase 2, and 25% Phase 3 on capstone/Nightmare).
         if (!e.mini_boss) {
             line({hb.x + hb.width * 0.5f, hb.y - 2}, {hb.x + hb.width * 0.5f, hb.y + hb.height + 2}, 3.0f,
                  Color{255, 235, 150, 210});
+            bool has_p3 =
+                run.stage == 10 || run.stage == 15 || run.stage == 20 || run.difficulty == DifficultyMode::Nightmare;
+            if (has_p3) {
+                line({hb.x + hb.width * 0.25f, hb.y - 2}, {hb.x + hb.width * 0.25f, hb.y + hb.height + 2}, 3.0f,
+                     Color{255, 115, 75, 220});
+            }
         }
         if (e.shield_hp > 0.0f && e.shield_max > 0.0f) {
             bar({hb.x, hb.y + hb.height + 3, hb.width, 7}, e.shield_hp / e.shield_max, Color{120, 215, 255, 255},
                 Color{0, 0, 0, 130});
         }
-        // Boss power pills!
+        // Boss power pills (up to 4 powers fit cleanly!)
         float py = hb.y + hb.height + (e.shield_hp > 0.0f ? 22.0f : 16.0f);
-        float pill_w = 132.0f;
+        float pill_w = genome.power_count >= 4 ? 124.0f : 132.0f;
+        float gap = genome.power_count >= 4 ? 8.0f : 10.0f;
         float total_w =
-            static_cast<float>(genome.power_count) * pill_w + static_cast<float>(genome.power_count - 1) * 10.0f;
+            static_cast<float>(genome.power_count) * pill_w + static_cast<float>(genome.power_count - 1) * gap;
         float px0 = VIRTUAL_W * 0.5f - total_w * 0.5f;
         for (int p = 0; p < genome.power_count; ++p) {
             BossPower pw = genome.powers[static_cast<size_t>(p)];
             Color pc = boss_power_color(pw);
-            Rectangle pr{px0 + static_cast<float>(p) * (pill_w + 10.0f), py - 10, pill_w, 20};
+            Rectangle pr{px0 + static_cast<float>(p) * (pill_w + gap), py - 10, pill_w, 20};
             DrawRectangleRounded(pr, 0.5f, 4, Color{18, 16, 28, 210});
             DrawRectangleRoundedLinesEx(pr, 0.5f, 4, 1.5f, pc);
-            text_fit(g, boss_power_name(pw), {pr.x + pr.width * 0.5f, py}, 13, pill_w - 10, pc, false);
+            text_fit(g, boss_power_name(pw), {pr.x + pr.width * 0.5f, py}, 12.5f, pill_w - 10, pc, false);
+        }
+        if (!run.boss_casting.empty() && run.boss_casting_t > 0.0f) {
+            float cy = py + 24.0f;
+            float alpha = std::min(1.0f, run.boss_casting_t * 2.0f);
+            std::string label = run.boss_casting;
+            while (!label.empty() && label.back() == '!') label.pop_back();
+            float bw = std::max(170.0f, text_width(g, label, 16) + 38.0f);
+            Rectangle br{VIRTUAL_W * 0.5f - bw * 0.5f, cy - 11.0f, bw, 22.0f};
+            DrawRectangleRounded(br, 0.5f, 4, with_alpha(Color{35, 14, 24, 220}, alpha));
+            DrawRectangleRoundedLinesEx(br, 0.5f, 4, 1.8f, with_alpha(Color{255, 195, 75, 255}, alpha));
+            text(g, std::format("CASTING: {}", label), {VIRTUAL_W * 0.5f, cy}, 15,
+                 with_alpha(Color{255, 232, 130, 255}, alpha), Align::Center, false);
         }
         break;
     }

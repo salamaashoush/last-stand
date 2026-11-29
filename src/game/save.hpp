@@ -31,6 +31,7 @@ inline std::string serialize_meta(const MetaProgress& m) {
     j["music_volume"] = m.music_volume;
     j["sfx_volume"] = m.sfx_volume;
     j["tutorial_done"] = m.tutorial_done;
+    j["difficulty"] = static_cast<int>(m.difficulty);
     return j.dump();
 }
 
@@ -59,6 +60,9 @@ inline MetaProgress deserialize_meta(const std::string& text) {
     m.music_volume = std::clamp(j.value("music_volume", 0.5f), 0.0f, 1.0f);
     m.sfx_volume = std::clamp(j.value("sfx_volume", 0.8f), 0.0f, 1.0f);
     m.tutorial_done = j.value("tutorial_done", false);
+    int diff = std::clamp(j.value("difficulty", static_cast<int>(DifficultyMode::Veteran)), 0,
+                          static_cast<int>(DifficultyMode::Count) - 1);
+    m.difficulty = static_cast<DifficultyMode>(diff);
     for (size_t i = 0; i < m.levels.size(); ++i) {
         m.levels[i] = std::clamp(m.levels[i], 0, META_DEFS[i].max_level);
     }

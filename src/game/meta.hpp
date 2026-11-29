@@ -35,14 +35,14 @@ struct MetaDef {
 };
 
 inline constexpr std::array<MetaDef, META_COUNT> META_DEFS{{
-    {MetaId::Recruits, "RECRUITS", "+2 starting soldiers", 10, 20},
-    {MetaId::Firepower, "FIREPOWER", "+12% bullet damage", 15, 25},
-    {MetaId::RateOfFire, "TRIGGER DRILL", "+8% fire rate", 15, 25},
-    {MetaId::Fortress, "FORTRESS", "+20% wall HP", 10, 20},
-    {MetaId::WarChest, "WAR CHEST", "+40 starting coins", 8, 15},
-    {MetaId::Lucky, "LUCKY CHARM", "+1 card reroll per run", 3, 60},
-    {MetaId::TurretTech, "TURRET TECH", "+15% turret dmg, -6% cost", 8, 25},
-    {MetaId::Commander, "COMMANDER", "+12% XP & hero charge", 8, 30},
+    {MetaId::Recruits, "RECRUITS", "+2 starting soldiers", 12, 20},
+    {MetaId::Firepower, "FIREPOWER", "+12% bullet damage", 20, 25},
+    {MetaId::RateOfFire, "TRIGGER DRILL", "+8% fire rate", 20, 25},
+    {MetaId::Fortress, "FORTRESS", "+20% wall HP", 15, 20},
+    {MetaId::WarChest, "WAR CHEST", "+40 starting coins", 10, 15},
+    {MetaId::Lucky, "LUCKY CHARM", "+1 card reroll per run", 4, 60},
+    {MetaId::TurretTech, "TURRET TECH", "+15% turret dmg, -5% cost", 12, 25},
+    {MetaId::Commander, "COMMANDER", "+12% XP & hero charge", 12, 30},
 }};
 
 inline const MetaDef& meta_def(MetaId id) {
@@ -85,13 +85,13 @@ inline constexpr std::array<MissionDef, 10> MISSION_DEFS{{
     {Lifetime::MostSoldiers, "ARMY OF MANY", {30, 80, 200, 500, 999}, 35},
     {Lifetime::CardsTaken, "COLLECTOR", {20, 100, 300, 800, 2000}, 25},
     {Lifetime::TurretsBuilt, "ENGINEER", {5, 25, 80, 200, 500}, 25},
-    {Lifetime::StagesCleared, "CONQUEROR", {1, 3, 5, 8, 10}, 60},
+    {Lifetime::StagesCleared, "CONQUEROR", {1, 5, 10, 15, 20}, 60},
     {Lifetime::BestEndlessWave, "ENDLESS", {10, 20, 30, 45, 60}, 60},
     {Lifetime::CoinsEarned, "TREASURER", {1000, 5000, 20000, 80000, 250000}, 25},
 }};
 
 inline constexpr int MISSION_COUNT = static_cast<int>(MISSION_DEFS.size());
-inline constexpr int MAX_STAGE = 10;
+inline constexpr int MAX_STAGE = 20;
 
 struct StageReward {
     TurretType turret{TurretType::None};
@@ -124,7 +124,27 @@ inline StageReward stage_clear_reward(int cleared_stage) {
     case 9:
         return {TurretType::None, UnitType::Count, 0, 150, false, true};
     case 10:
-        return {TurretType::None, UnitType::Count, 0, 300, false, true};
+        return {TurretType::None, UnitType::Count, 0, 250, false, true};
+    case 11:
+        return {TurretType::None, UnitType::Count, 0, 180, false, true};
+    case 12:
+        return {TurretType::None, UnitType::Count, 0, 200, false, true};
+    case 13:
+        return {TurretType::None, UnitType::Count, 0, 220, false, true};
+    case 14:
+        return {TurretType::None, UnitType::Count, 0, 240, false, true};
+    case 15:
+        return {TurretType::None, UnitType::Count, 0, 320, false, true};
+    case 16:
+        return {TurretType::None, UnitType::Count, 0, 280, false, true};
+    case 17:
+        return {TurretType::None, UnitType::Count, 0, 320, false, true};
+    case 18:
+        return {TurretType::None, UnitType::Count, 0, 360, false, true};
+    case 19:
+        return {TurretType::None, UnitType::Count, 0, 420, false, true};
+    case 20:
+        return {TurretType::None, UnitType::Count, 0, 600, false, true};
     default:
         return {TurretType::None, UnitType::Count, 0, 0, false, false};
     }
@@ -185,6 +205,7 @@ struct MetaProgress {
     float music_volume{0.5f};
     float sfx_volume{0.8f};
     bool tutorial_done{false};
+    DifficultyMode difficulty{DifficultyMode::Veteran};
 
     int level(MetaId id) const { return levels[static_cast<size_t>(id)]; }
 
@@ -390,7 +411,7 @@ struct MetaProgress {
     int starting_coins() const { return 40 * level(MetaId::WarChest); }
     int rerolls() const { return level(MetaId::Lucky); }
     float turret_cost_mult() const {
-        return std::max(0.5f, 1.0f - 0.06f * static_cast<float>(level(MetaId::TurretTech)));
+        return std::max(0.5f, 1.0f - 0.05f * static_cast<float>(level(MetaId::TurretTech)));
     }
     float xp_gain_mult() const { return 1.0f + 0.12f * static_cast<float>(level(MetaId::Commander)); }
 

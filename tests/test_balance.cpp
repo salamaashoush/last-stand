@@ -9,7 +9,7 @@ using namespace ls;
 
 TEST_CASE("waves are sorted, in bounds and match their counts", "[balance]") {
     Rng rng{3};
-    for (int stage = 1; stage <= 5; ++stage) {
+    for (int stage = 1; stage <= 20; ++stage) {
         for (int wave = 1; wave <= WAVES_PER_STAGE; ++wave) {
             auto spawns = build_wave(stage, wave, rng);
             CHECK(static_cast<int>(spawns.size()) == wave_counts(stage, wave).total());
@@ -21,6 +21,8 @@ TEST_CASE("waves are sorted, in bounds and match their counts", "[balance]") {
             }
         }
     }
+    // Stage 20 Wave 5 features Twin Void Wardens!
+    CHECK(wave_counts(20, MINI_BOSS_WAVE).bosses == 2);
 }
 
 TEST_CASE("bosses arrive on wave five and ten only", "[balance]") {
@@ -32,8 +34,11 @@ TEST_CASE("bosses arrive on wave five and ten only", "[balance]") {
 }
 
 TEST_CASE("difficulty only ever rises through stages and waves", "[balance]") {
-    for (int s = 1; s < 15; ++s) CHECK(stage_hp_mult(s + 1) > stage_hp_mult(s));
+    for (int s = 1; s < 25; ++s) CHECK(stage_hp_mult(s + 1) > stage_hp_mult(s));
     for (int w = 1; w < 10; ++w) CHECK(wave_hp_mult(w + 1) > wave_hp_mult(w));
+    CHECK(difficulty_spec(DifficultyMode::Recruit).hp_mult < difficulty_spec(DifficultyMode::Veteran).hp_mult);
+    CHECK(difficulty_spec(DifficultyMode::Veteran).hp_mult < difficulty_spec(DifficultyMode::Nightmare).hp_mult);
+    CHECK(difficulty_spec(DifficultyMode::Nightmare).gem_mult > difficulty_spec(DifficultyMode::Veteran).gem_mult);
 }
 
 TEST_CASE("enemies only answer in-run growth beyond the expected snowball", "[balance]") {

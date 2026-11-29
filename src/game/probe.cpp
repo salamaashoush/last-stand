@@ -19,7 +19,7 @@ struct Metrics {
     double damage{};
     int kills{};
     int coins{};
-    float wall_lost{};
+    double wall_lost{};
     float wall_max{};
     int soldiers{};
     int squad_types{};
@@ -116,7 +116,8 @@ Metrics fight(Game& game, const MetaProgress& meta, const Setup& before_start, c
     m.damage = run.tally.damage_dealt;
     m.kills = run.tally.kills;
     m.coins = run.tally.coins_earned - static_cast<int>(coins_before);
-    m.wall_lost = start_wall - run.wall_hp;
+    m.wall_lost = run.tally.wall_damage_taken;
+    (void)start_wall;
     m.soldiers = run.soldiers;
     m.squad_types = static_cast<int>(run.squad.size());
     m.hero_charge = run.rage + run.salama_charge + run.ali_charge;

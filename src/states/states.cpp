@@ -134,6 +134,18 @@ const char* hazard_short_label(StageHazard h, int twist) {
         return "HELLFIRE";
     case 4:
         return "ECLIPSE";
+    case 5:
+        return "BLIZZARD";
+    case 6:
+        return "OVERCLOCK";
+    case 7:
+        return "MAELSTROM";
+    case 8:
+        return "BLIGHT";
+    case 9:
+        return "SPECTRAL";
+    case 10:
+        return "SINGULARITY";
     default:
         break;
     }
@@ -150,6 +162,14 @@ const char* hazard_short_label(StageHazard h, int twist) {
         return "TOXIC MIRE";
     case StageHazard::Leylines:
         return "LEYLINES";
+    case StageHazard::TidalSurge:
+        return "TIDAL SURGE";
+    case StageHazard::ConveyorGrid:
+        return "CONVEYOR";
+    case StageHazard::CursedGround:
+        return "SOUL ALTAR";
+    case StageHazard::GravityRift:
+        return "GRAV RIFT";
     }
     return "HAZARD";
 }
@@ -183,12 +203,14 @@ void draw_hazard_icon(const Gfx& g, StageHazard h, int twist, Vec2 c, float r, f
         disc(g, c + Vec2{0, r * 0.28f}, r * 0.45f, Color{255, 215, 80, 255});
         return;
     }
-    if (twist == 4) {
-        // Golden Eclipse ring
-        glow(g, c, r * 1.55f, Color{255, 200, 70, static_cast<unsigned char>(115 + 45 * pulse)});
+    if (twist == 4 || twist == 10) {
+        // Golden Eclipse / Singularity ring
+        glow(g, c, r * 1.55f,
+             twist == 10 ? Color{235, 110, 255, static_cast<unsigned char>(120 + 45 * pulse)}
+                         : Color{255, 200, 70, static_cast<unsigned char>(115 + 45 * pulse)});
         disc(g, c, r * 0.86f, Color{255, 205, 75, 255});
         disc(g, c, r * 0.66f, Color{24, 18, 46, 255});
-        ring(g, c, r * 0.92f, Color{255, 235, 150, 220});
+        ring(g, c, r * 0.92f, twist == 10 ? Color{235, 135, 255, 235} : Color{255, 235, 150, 220});
         return;
     }
     switch (h) {
@@ -255,6 +277,37 @@ void draw_hazard_icon(const Gfx& g, StageHazard h, int twist, Vec2 c, float r, f
         DrawTriangle({c.x + r * 0.82f, c.y}, {c.x, c.y - r * 0.24f}, {c.x, c.y + r * 0.24f}, Color{190, 130, 255, 255});
         disc(g, c, r * 0.2f, WHITE);
         break;
+    case StageHazard::TidalSurge:
+        // Ocean wave crest & coral lightning spark
+        glow(g, c, r * 1.45f, Color{72, 232, 224, static_cast<unsigned char>(95 + 40 * pulse)});
+        for (int k = -1; k <= 1; ++k) {
+            float y = c.y + static_cast<float>(k) * r * 0.40f;
+            line({c.x - r * 0.8f, y + r * 0.14f}, {c.x - r * 0.15f, y - r * 0.18f}, 3.6f, Color{75, 230, 230, 255});
+            line({c.x - r * 0.15f, y - r * 0.18f}, {c.x + r * 0.8f, y + r * 0.12f}, 3.6f, Color{150, 250, 245, 255});
+        }
+        break;
+    case StageHazard::ConveyorGrid:
+        // Rotating brass industrial gear cog
+        glow(g, c, r * 1.4f, Color{255, 165, 58, 95});
+        DrawPoly(c.to_raylib(), 8, r * 0.86f, time * 30.0f, Color{235, 165, 58, 255});
+        disc(g, c, r * 0.42f, Color{34, 32, 42, 255});
+        ring(g, c, r * 0.56f, Color{255, 220, 125, 230});
+        break;
+    case StageHazard::CursedGround:
+        // Spectral emerald skull / soul altar crystal
+        glow(g, c, r * 1.45f, Color{115, 248, 198, static_cast<unsigned char>(105 + 40 * pulse)});
+        DrawPoly(c.to_raylib(), 6, r * 0.82f, 0, Color{60, 82, 84, 255});
+        DrawPoly(c.to_raylib(), 4, r * 0.52f, time * 25.0f, Color{125, 255, 205, 255});
+        disc(g, c, r * 0.22f, WHITE);
+        break;
+    case StageHazard::GravityRift:
+        // Cosmic swirling gravity singularity vortex
+        glow(g, c, r * 1.5f, Color{235, 115, 255, static_cast<unsigned char>(105 + 40 * pulse)});
+        ring(g, c, r * 0.88f, Color{235, 120, 255, 235});
+        DrawPolyLinesEx(c.to_raylib(), 6, r * 0.62f, time * 42.0f, 2.5f, Color{125, 225, 255, 230});
+        disc(g, c, r * 0.30f, Color{30, 16, 54, 255});
+        disc(g, c, r * 0.14f, Color{255, 220, 115, 255});
+        break;
     }
 }
 
@@ -315,7 +368,7 @@ void MenuState::enter(Game& game) {
 void MenuState::update(Game& game, float dt) {
     backdrop_theme(game, selected_stage_);
     if (autopilot_enabled()) {
-        game.request = {autopilot_start_stage(), false};
+        game.request = {autopilot_start_stage(), false, game.meta.difficulty};
         game.states.request(GameStateId::Playing);
     }
     spawn_timer_ -= dt;
@@ -383,11 +436,11 @@ void MenuState::render(Game& game) {
     text(g, std::format("{}", meta.total_stars()), {72, 50}, 30, GOLD_TINT, Align::Left);
 
     // Clean Stage Selection Panel: single outer frame, 3 visual symbol medallions + hover/tap tooltips!
-    Rectangle sp{58, 418, 604, 256};
+    Rectangle sp{58, 410, 604, 236};
     panel(sp, PANEL_FILL, theme.accent, 0.14f, 3.5f);
     bool locked = selected_stage_ > meta.unlocked_stage;
-    text_fit(g, std::format("STAGE {}  -  {}", selected_stage_, theme.name), {VIRTUAL_W * 0.5f, 452}, 32, sp.width - 40,
-             locked ? Color{150, 150, 160, 255} : WHITE);
+    text_fit(g, std::format("STAGE {}/{}  -  {}", selected_stage_, MAX_STAGE, theme.name), {VIRTUAL_W * 0.5f, 444}, 30,
+             sp.width - 40, locked ? Color{150, 150, 160, 255} : WHITE);
 
     static int pinned_stage_tip = -1;
     static int pinned_stage_id = -1;
@@ -402,8 +455,8 @@ void MenuState::render(Game& game) {
 
     // 3 borderless visual medallions strictly between the '<' (x<=150) and '>' (x>=570) buttons.
     const float tile_w = 122.0f;
-    const float tile_h = 110.0f;
-    const float tile_y = 480.0f;
+    const float tile_h = 106.0f;
+    const float tile_y = 472.0f;
     const float tile_cx[3] = {226.0f, 360.0f, 494.0f};
     bool any_tile_hit = false;
 
@@ -481,40 +534,57 @@ void MenuState::render(Game& game) {
     if (!any_tile_hit && game.input.pressed && !game.input.consumed) pinned_stage_tip = -1;
 
     if (locked) {
-        text(g, "LOCKED", {VIRTUAL_W * 0.5f, 628}, 28, Color{240, 90, 80, 255});
+        text(g, "LOCKED", {VIRTUAL_W * 0.5f, 612}, 26, Color{240, 90, 80, 255});
     } else {
-        stars_row({VIRTUAL_W * 0.5f, 628}, meta.stars[static_cast<size_t>(selected_stage_)], 19, 52);
+        stars_row({VIRTUAL_W * 0.5f, 612}, meta.stars[static_cast<size_t>(selected_stage_)], 18, 52);
     }
     int k = daily_open_ ? 0 : 1;
-    if (selected_stage_ > 1 && button(game, {74, 490, 72, 102}, "<", Color{70, 80, 120, 255}, true, 44, k * KEY_LEFT)) {
+    if (selected_stage_ > 1 && button(game, {74, 482, 72, 98}, "<", Color{70, 80, 120, 255}, true, 44, k * KEY_LEFT)) {
         selected_stage_--;
     }
     if (selected_stage_ < std::min(MAX_STAGE, meta.unlocked_stage + 1) &&
-        button(game, {574, 490, 72, 102}, ">", Color{70, 80, 120, 255}, true, 44, k * KEY_RIGHT)) {
+        button(game, {574, 482, 72, 98}, ">", Color{70, 80, 120, 255}, true, 44, k * KEY_RIGHT)) {
         selected_stage_++;
     }
 
+    // 3-Tier Difficulty Selector (Recruit / Veteran / Nightmare +50% Gems!)
+    for (int di = 0; di < static_cast<int>(DifficultyMode::Count); ++di) {
+        auto dm = static_cast<DifficultyMode>(di);
+        const auto& spec = difficulty_spec(dm);
+        bool active = meta.difficulty == dm;
+        Rectangle dr{58.0f + static_cast<float>(di) * 206.0f, 658.0f, 192.0f, 44.0f};
+        Color dc = difficulty_color(dm);
+        if (button(game, dr, di == 2 ? "NIGHTMARE +50%" : spec.name,
+                   active ? darken(dc, 0.25f) : Color{42, 46, 66, 235}, true, di == 2 ? 15.5f : 18.0f, 0, active)) {
+            meta.difficulty = dm;
+            game.save();
+        }
+        if (!daily_open_ && pointer_in(game, dr)) {
+            queue_tooltip({dr.x + dr.width * 0.5f, dr.y}, std::format("{} DIFFICULTY", spec.name), spec.desc, dc);
+        }
+    }
+
     float pulse = 1.0f + 0.03f * std::sin(game.time * 5.0f);
-    Rectangle play{VIRTUAL_W * 0.5f - 200 * pulse, 700, 400 * pulse, 114 * pulse};
-    if (button(game, play, "PLAY", Color{60, 180, 80, 255}, !locked, 58, k * KEY_ENTER)) {
-        game.request = {selected_stage_, false};
+    Rectangle play{VIRTUAL_W * 0.5f - 200 * pulse, 724, 400 * pulse, 102 * pulse};
+    if (button(game, play, "PLAY", Color{60, 180, 80, 255}, !locked, 56, k * KEY_ENTER)) {
+        game.request = {selected_stage_, false, meta.difficulty};
         game.states.request(GameStateId::Playing);
     }
 
     if (meta.endless_unlocked()) {
-        if (button(game, {160, 842, 400, 76}, "ENDLESS", Color{140, 70, 200, 255}, true, 34, k * KEY_E)) {
-            game.request = {1, true};
+        if (button(game, {160, 852, 400, 74}, "ENDLESS", Color{140, 70, 200, 255}, true, 34, k * KEY_E)) {
+            game.request = {1, true, meta.difficulty};
             game.states.request(GameStateId::Playing);
         }
         if (meta.stat(Lifetime::BestEndlessWave) > 0) {
-            text(g, std::format("BEST: WAVE {}", meta.stat(Lifetime::BestEndlessWave)), {VIRTUAL_W * 0.5f, 940}, 20,
+            text(g, std::format("BEST: WAVE {}", meta.stat(Lifetime::BestEndlessWave)), {VIRTUAL_W * 0.5f, 946}, 20,
                  Color{200, 180, 240, 255});
         }
     } else {
-        Rectangle r{160, 842, 400, 76};
+        Rectangle r{160, 852, 400, 74};
         DrawRectangleRounded(r, 0.35f, 8, Color{40, 40, 52, 220});
-        text(g, "ENDLESS", {VIRTUAL_W * 0.5f, 868}, 30, Color{140, 140, 150, 255});
-        text(g, "CLEAR STAGE 3 TO UNLOCK", {VIRTUAL_W * 0.5f, 900}, 16, Color{140, 140, 150, 255}, Align::Center,
+        text(g, "ENDLESS", {VIRTUAL_W * 0.5f, 876}, 30, Color{140, 140, 150, 255});
+        text(g, "CLEAR STAGE 3 TO UNLOCK", {VIRTUAL_W * 0.5f, 908}, 16, Color{140, 140, 150, 255}, Align::Center,
              false);
     }
 
@@ -660,7 +730,7 @@ void ResultsState::update(Game& game, float dt) {
     if (autopilot_enabled() && t_ > 2.5f) {
         autopilot_spend(game);
         const auto& r = game.result;
-        game.request = {r.won && r.stage < MAX_STAGE ? r.stage + 1 : r.stage, r.endless};
+        game.request = {r.won && r.stage < MAX_STAGE ? r.stage + 1 : r.stage, r.endless, r.difficulty};
         game.states.request(GameStateId::Playing);
     }
     float target = static_cast<float>(game.result.gems);
@@ -681,10 +751,12 @@ void ResultsState::render(Game& game) {
                                                                       : (r.endless ? "OVERRUN" : "DEFEAT");
     Color tc = r.won ? GOLD_TINT : Color{255, 90, 80, 255};
     text(g, title, {VIRTUAL_W * 0.5f, 114}, 88 * (0.6f + 0.4f * in), tc);
-    std::string sub = r.endless                         ? std::format("SURVIVED {} WAVES", r.waves_cleared)
-                      : (r.won && r.stage == MAX_STAGE) ? "ALL 10 STAGES CONQUERED!"
-                      : r.won ? std::format("STAGE {} CLEARED", r.stage)
-                              : std::format("STAGE {}  -  REACHED WAVE {}", r.stage, r.waves_cleared + 1);
+    std::string sub = r.endless ? std::format("SURVIVED {} WAVES  [{}]", r.waves_cleared, difficulty_name(r.difficulty))
+                      : (r.won && r.stage == MAX_STAGE)
+                          ? std::format("ALL {} STAGES CONQUERED!  [{}]", MAX_STAGE, difficulty_name(r.difficulty))
+                      : r.won ? std::format("STAGE {} CLEARED  [{}]", r.stage, difficulty_name(r.difficulty))
+                              : std::format("STAGE {}  -  WAVE {}  [{}]", r.stage, r.waves_cleared + 1,
+                                            difficulty_name(r.difficulty));
     text(g, sub, {VIRTUAL_W * 0.5f, 180}, 26, WHITE);
 
     if (r.won && !r.endless) {
@@ -763,7 +835,7 @@ void ResultsState::render(Game& game) {
     bool can_next = r.won && !r.endless && r.stage < MAX_STAGE;
     const char* main_label = can_next ? "NEXT STAGE" : "TRY AGAIN";
     if (button(game, {110, y + 10, 500, 100}, main_label, Color{60, 180, 80, 255}, true, 44, KEY_ENTER)) {
-        game.request = {can_next ? r.stage + 1 : r.stage, r.endless};
+        game.request = {can_next ? r.stage + 1 : r.stage, r.endless, r.difficulty};
         game.states.request(GameStateId::Playing);
     }
     if (button(game, {110, y + 130, 240, 80}, "ARMORY", Color{200, 120, 40, 255}, true, 30, KEY_A)) {

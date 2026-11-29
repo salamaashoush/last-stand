@@ -77,9 +77,9 @@ void autopilot_update(Game& game, float dt) {
     float urgent_x = 0.0f;
     float urgent_w = 0.0f;
     for (const auto& e : run.enemies) {
-        if (e.dead || e.pos.y < 400.0f) continue;
-        float w =
-            (e.pos.y - 400.0f) * (e.type == EnemyType::Boss ? 5.0f : 1.0f) * (e.hp / std::max(1.0f, run.stats.damage));
+        if (e.dead || e.entering || e.phase_ghost_t > 0.0f || e.pos.y < 240.0f) continue;
+        float w = (e.pos.y - 200.0f) * (e.type == EnemyType::Boss && !e.is_clone ? 6.0f : 1.0f) *
+                  (e.hp / std::max(1.0f, run.stats.damage));
         threat_x += e.pos.x * w;
         threat_w += w;
         if (e.pos.y > WALL_TOP - 220.0f) {
@@ -186,17 +186,33 @@ int run_headless(int runs) {
     Game game;
     game.persist = false;
     int stage = autopilot_start_stage();
+    DifficultyMode diff = DifficultyMode::Veteran;
+    if (const char* ds = std::getenv("LS_DIFFICULTY")) {
+        int v = std::clamp(std::atoi(ds), 0, static_cast<int>(DifficultyMode::Count) - 1);
+        diff = static_cast<DifficultyMode>(v);
+    }
     MetaProgress start_meta = game.meta;
     for (int i = 0; i < runs; ++i) {
         if (std::getenv("LS_REPEAT")) game.meta = start_meta;
-        game.request = {stage, false};
+        game.request = {stage, false, diff};
         start_run(game);
         constexpr float dt = 1.0f / 60.0f;
         int steps = 0;
+        float boss_time = 0.0f;
+        int last_boss_kills = 0;
         while (!game.run->finished && steps < 60 * 60 * 30) {
             autopilot_update(game, dt);
             update_run(game, dt);
             game.run->pending_decals.clear();
+            if (game.run->boss_alive()) {
+                boss_time += dt;
+            }
+            if (game.run->tally.bosses > last_boss_kills) {
+                TraceLog(LOG_INFO, "AP boss_killed stage=%d wave=%d fight_sec=%.1f", game.run->stage, game.run->wave,
+                         boss_time);
+                boss_time = 0.0f;
+                last_boss_kills = game.run->tally.bosses;
+            }
             steps++;
         }
         autopilot_log_result(game);

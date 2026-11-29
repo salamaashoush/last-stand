@@ -130,7 +130,9 @@ struct Ctx {
 
 float wall_damage_mult(const Run& run) {
     auto d = difficulty_for(run);
-    return std::pow(1.15f, static_cast<float>(d.stage - 1)) * (1.0f + 0.06f * static_cast<float>(d.wave - 1));
+    const auto& ds = difficulty_spec(run.difficulty);
+    return std::pow(1.12f, static_cast<float>(d.stage - 1)) * (1.0f + 0.055f * static_cast<float>(d.wave - 1)) *
+           ds.wall_dps_mult;
 }
 
 void add_shake(Run& run, float amount) {
@@ -280,19 +282,54 @@ Enemy& spawn_enemy(Run& run, const SpawnEvent& ev);
 void damage_wall(Ctx& c, float amount, Vec2 at);
 void chain_lightning(Ctx& c, int first, int count, float dmg, Vec2 origin, Color color, bool can_crit);
 void spawn_coins(Run& run, Vec2 pos, int value);
+int nearest_enemy(const Run& run, Vec2 p, float max_dist, int exclude);
 Color b_muzzle_color(UnitType u);
 
 void apply_frost(Run& run, Enemy& e, float slow_val, float stacks) {
-    e.slow_timer = std::max(e.slow_timer, 3.0f);
-    e.slow_factor = std::min(e.slow_factor, 1.0f - std::clamp(slow_val, 0.1f, 0.7f));
+    if (e.entering || e.phase_invuln > 0.0f) return;
+    e.slow_timer = std::max(e.slow_timer, e.type == EnemyType::Boss ? 2.0f : 3.0f);
+    float max_slow = e.type == EnemyType::Boss ? 0.35f : 0.7f;
+    e.slow_factor = std::min(e.slow_factor, 1.0f - std::clamp(slow_val, 0.1f, max_slow));
+    if (e.type == EnemyType::Boss && e.freeze_immune > 0.0f) return;
     e.frost_stacks += stacks;
-    float threshold = e.type == EnemyType::Boss ? 8.0f : 4.0f;
+    float threshold = e.type == EnemyType::Boss ? 10.0f : 4.0f;
     if (e.frost_stacks >= threshold && e.freeze_timer <= 0.0f) {
         e.frost_stacks = 0.0f;
-        e.freeze_timer = e.type == EnemyType::Boss ? 0.65f : 1.7f;
+        e.freeze_timer = e.type == EnemyType::Boss ? 0.55f : 1.7f;
+        if (e.type == EnemyType::Boss) e.freeze_immune = 4.5f;
         e.burrowed = false;
         shockwave(run, e.pos, e.radius * 0.4f, e.radius * 1.9f, 0.28f, Color{150, 235, 255, 200});
         burst(run, e.pos, 8, Color{180, 240, 255, 255}, 180.0f, 4.5f, PStar, 0.45f);
+    }
+}
+
+void trigger_boss_phase(Ctx& c, Enemy& e, bool is_phase3) {
+    auto& run = c.run;
+    const BossGenome& g = e.mini_boss ? run.mini_boss : run.boss;
+    e.phase_invuln = 1.05f;
+    e.freeze_timer = 0.0f;
+    e.charm = 0.0f;
+    e.telegraph_t = 0.0f;
+    e.telegraph_kind = 0;
+    e.power_timer = 0.55f;
+    c.game.sound.play(Sfx::BossRoar, 1.0f, is_phase3 ? 0.72f : 0.85f);
+    add_shake(run, is_phase3 ? 22.0f : 18.0f);
+    run.zoom_kick = is_phase3 ? 0.9f : 0.7f;
+    shockwave(run, e.pos, e.radius * 0.5f, e.radius * 4.8f, 0.6f, with_alpha(g.accent, 0.92f));
+    if (is_phase3) {
+        e.phase3 = true;
+        e.enraged = true;
+        shockwave(run, e.pos, e.radius * 0.3f, e.radius * 6.0f, 0.75f, Color{255, 80, 50, 230});
+        run.banner = {"FINAL STAND!", std::format("{} GOES BERSERK!", g.name), Color{255, 75, 55, 255}, 2.1f, 2.1f};
+        spawn_coins(run, e.pos, 45 + 15 * difficulty_for(run).stage);
+    } else {
+        e.phase2 = true;
+        run.banner = {"PHASE 2!", std::format("{} UNLEASHES FULL POWER", g.name), g.accent, 2.0f, 2.0f};
+        spawn_coins(run, e.pos, 35 + 12 * difficulty_for(run).stage);
+    }
+    if (g.has(BossPower::Shielded)) {
+        e.shield_hp = e.shield_max = e.max_hp * (is_phase3 ? 0.24f : 0.22f);
+        float_text(run, "SHIELD RECHARGED!", e.pos + Vec2{0, -e.radius - 26}, Color{135, 225, 255, 255}, 26.0f, 1.1f);
     }
 }
 
@@ -300,10 +337,20 @@ void apply_frost(Run& run, Enemy& e, float slow_val, float stacks) {
 void damage_enemy(Ctx& c, int idx, float dmg, bool crit, bool status, float knock = 18.0f, bool show = true,
                   bool armor_pierce = false, Color num_color = WHITE) {
     auto& e = c.run.enemies[static_cast<size_t>(idx)];
-    if (e.dead) return;
-    float eff_armor = armor_pierce ? 0.0f : std::clamp(e.armor + (e.warlord_buff > 0.0f ? 0.18f : 0.0f), 0.0f, 0.65f);
+    if (e.dead || e.phase_ghost_t > 0.0f) return;
+    if (e.entering || e.phase_invuln > 0.0f) {
+        if (c.run.rng.chance(0.18f)) {
+            additive_particle(c.run, e.pos + Vec2{c.run.rng.uniform(-e.radius * 0.5f, e.radius * 0.5f), 0},
+                              {c.run.rng.uniform(-60, 60), 40}, 0.14f, 6.0f, 16.0f, Color{255, 230, 140, 210}, PGlow,
+                              2.0f);
+        }
+        return;
+    }
+    float eff_armor = armor_pierce ? 0.0f : std::clamp(e.armor + (e.warlord_buff > 0.0f ? 0.18f : 0.0f), 0.0f, 0.72f);
     if (e.corrode_timer > 0.0f) eff_armor *= 0.25f;
     if (status && eff_armor > 0.0f) dmg *= 1.0f - eff_armor;
+    if (e.plate_timer > 0.0f) dmg *= armor_pierce ? 0.72f : 0.38f;
+    if (e.soul_shield_t > 0.0f) dmg *= 0.45f;
     // Napalm coat & corrosion amplify incoming damage.
     if (e.burn_timer > 0.0f) dmg *= 1.2f;
     if (e.corrode_timer > 0.0f) dmg *= 1.25f;
@@ -313,7 +360,38 @@ void damage_enemy(Ctx& c, int idx, float dmg, bool crit, bool status, float knoc
     if (s.execute_bonus > 0.0f && e.hp < e.max_hp * 0.35f) dmg *= 1.0f + s.execute_bonus;
     if (s.boss_bonus > 0.0f && (e.type == EnemyType::Boss || e.elite)) dmg *= 1.0f + s.boss_bonus;
 
+    // Protect real bosses from accidental 1-shot nukes (barrels, clustered shells, Salama spikes).
+    if (e.type == EnemyType::Boss && !e.is_clone) {
+        float cap = e.max_hp * (e.mini_boss ? 0.12f : 0.075f);
+        if (dmg > cap) dmg = cap;
+    }
+
+    // Hard phase-transition gates so full bosses always play their Phase 2 & Phase 3 transformations!
+    if (e.type == EnemyType::Boss && !e.mini_boss && !e.is_clone) {
+        float p2_hp = e.max_hp * 0.50f;
+        float p3_hp = e.max_hp * 0.25f;
+        bool has_p3 = c.run.stage == 10 || c.run.stage == 15 || c.run.stage == 20 ||
+                      c.run.difficulty == DifficultyMode::Nightmare;
+        if (!e.phase2 && e.hp - dmg <= p2_hp) {
+            float applied = std::max(0.0f, e.hp - p2_hp);
+            e.hp = p2_hp;
+            e.flash = 0.09f;
+            c.run.tally.damage_dealt += applied;
+            trigger_boss_phase(c, e, false);
+            return;
+        }
+        if (has_p3 && e.phase2 && !e.phase3 && e.hp - dmg <= p3_hp) {
+            float applied = std::max(0.0f, e.hp - p3_hp);
+            e.hp = p3_hp;
+            e.flash = 0.09f;
+            c.run.tally.damage_dealt += applied;
+            trigger_boss_phase(c, e, true);
+            return;
+        }
+    }
+
     e.hp -= dmg;
+    e.recent_dmg += dmg;
     e.flash = 0.09f;
     e.hurt = std::min(1.0f, e.hurt + 0.35f);
     float eff_knock = knock * formation_knock_mult(c.run.formation) * c.run.synergies.knock_mult();
@@ -325,8 +403,7 @@ void damage_enemy(Ctx& c, int idx, float dmg, bool crit, bool status, float knoc
             e.burn_dps = std::max(e.burn_dps, s.burn_dps() * c.run.synergies.elemental_mult());
         }
         if (s.slow > 0.0f) {
-            e.slow_timer = std::max(e.slow_timer, 3.0f);
-            e.slow_factor = std::min(e.slow_factor, 1.0f - s.slow);
+            apply_frost(c.run, e, s.slow, 0.35f + s.slow * 1.2f);
         }
     }
     if (show && (crit || c.run.rng.chance(0.28f))) {
@@ -458,10 +535,12 @@ void kill_enemy(Ctx& c, int idx) {
 
     if (elite) {
         run.tally.elites++;
-        int gems = 1 + d.stage / 3;
-        run.gems_found += gems;
-        float_text(run, std::format("+{} GEM", gems), pos, Color{120, 230, 255, 255}, 30.0f, 1.2f);
-        c.game.sound.play(Sfx::Gem, 0.8f);
+        int gems = 1 + d.stage / 6;
+        if (run.tally.elites <= 40 || run.rng.chance(0.35f)) {
+            run.gems_found += gems;
+            float_text(run, std::format("+{} GEM", gems), pos, Color{120, 230, 255, 255}, 30.0f, 1.2f);
+            c.game.sound.play(Sfx::Gem, 0.8f);
+        }
         shockwave(run, pos, radius * 0.5f, radius * 3.0f, 0.4f, Color{255, 215, 90, 170});
         for (int i = 0; i < 14; ++i) {
             float a = run.rng.uniform(0, 2 * PI);
@@ -493,12 +572,12 @@ void kill_enemy(Ctx& c, int idx) {
         if (run.theme.hazard == StageHazard::ToxicMire) {
             // Spore barrels burst into lingering armor-melting toxic clouds!
             run.zones.push_back({ZoneKind::SporeCloud, pos, 115.0f, 7.0f, 7.0f, 0.0f, run.rng.uniform(0, 100), true});
-            explode(c, pos, 130.0f, std::max(run.stats.damage * 16.0f, e.max_hp * 22.0f), true,
-                    Color{150, 235, 80, 255}, true, true, false);
+            explode(c, pos, 130.0f, std::max(run.stats.damage * 14.0f, e.max_hp * 6.0f), true, Color{150, 235, 80, 255},
+                    true, true, false);
             float_text(run, "SPORE BURST!", pos + Vec2{0, -30}, Color{170, 255, 95, 255}, 38.0f, 1.0f);
         } else {
-            explode(c, pos, 135.0f, std::max(run.stats.damage * 18.0f, e.max_hp * 25.0f), true,
-                    Color{255, 140, 40, 255}, true);
+            explode(c, pos, 135.0f, std::max(run.stats.damage * 16.0f, e.max_hp * 6.5f), true, Color{255, 140, 40, 255},
+                    true);
             float_text(run, "BOOM!", pos + Vec2{0, -30}, Color{255, 200, 80, 255}, 40.0f, 1.0f);
         }
     }
@@ -525,8 +604,25 @@ void kill_enemy(Ctx& c, int idx) {
         burst(run, pos, 8, Color{180, 230, 255, 255}, 240.0f, 4.0f, PStar, 0.4f);
     }
     if (type == EnemyType::Boss) {
+        if (e.is_clone) {
+            shockwave(run, pos, radius * 0.4f, radius * 2.4f, 0.35f, Color{220, 135, 255, 210});
+            burst(run, pos, 16, Color{220, 135, 255, 255}, 280.0f, 6.0f, PStar, 0.55f);
+            float_text(run, "MIRAGE SHATTERED!", pos + Vec2{0, -radius}, Color{230, 155, 255, 255}, 24.0f, 0.9f);
+            c.game.sound.play(Sfx::IceBreak, 0.65f, 1.2f);
+            return;
+        }
+        // Real boss dies: clear any active mirage clones too!
+        for (auto& o : run.enemies) {
+            if (!o.dead && o.is_clone) {
+                o.dead = true;
+                burst(run, o.pos, 12, Color{220, 135, 255, 255}, 220.0f, 5.0f, PStar, 0.45f);
+            }
+        }
+        run.boss_casting.clear();
+        run.boss_casting_t = 0.0f;
         run.tally.bosses++;
-        int gems = (e.mini_boss ? 3 : 8) * d.stage;
+        int gems =
+            static_cast<int>(std::round((e.mini_boss ? 3 : 8) * d.stage * difficulty_spec(run.difficulty).gem_mult));
         run.gems_found += gems;
         run.slowmo = 1.8f;
         run.hitstop = 0.12f;
@@ -540,8 +636,8 @@ void kill_enemy(Ctx& c, int idx) {
                 Enemy& child = spawn_enemy(run, ev);
                 child.pos.y = pos.y;
                 child.elite = true;
-                child.hp = child.max_hp = e.max_hp * 0.15f;
-                child.radius = radius * 0.6f;
+                child.hp = child.max_hp = e.max_hp * 0.12f;
+                child.radius = radius * 0.56f;
             }
         }
         run.pending_boss_banner = {genome.name, std::format("DEFEATED!  +{} GEMS", gems), Color{255, 210, 70, 255},
@@ -551,17 +647,22 @@ void kill_enemy(Ctx& c, int idx) {
 }
 
 float squad_power(const Run& run);
+float effective_total_dps(const Run& run);
 
 Enemy& spawn_enemy(Run& run, const SpawnEvent& ev) {
     auto d = difficulty_for(run);
+    const auto& ds = difficulty_spec(run.difficulty);
     auto st = base_stats(ev.type);
     Enemy e;
     e.type = ev.type;
     e.pos = {ev.x, SPAWN_Y + run.rng.uniform(-30, 0)};
     float threat = ev.type == EnemyType::Boss ? std::sqrt(run.threat) : run.threat;
-    e.hp = e.max_hp = enemy_hp(ev.type, d.stage, d.wave, ev.mini_boss) * threat_hp_mult(threat) *
-                      power_hp_mult(squad_power(run), run.start_power, d.wave);
-    e.speed = st.speed * run.rng.uniform(0.88f, 1.12f) * (run.theme.stage_twist == 1 ? 1.18f : 1.0f);
+    float curve_hp = enemy_hp(ev.type, d.stage, d.wave, ev.mini_boss) * threat_hp_mult(threat) *
+                     power_hp_mult(squad_power(run), run.start_power, d.wave) *
+                     (ev.type == EnemyType::Boss ? ds.boss_hp_mult : ds.hp_mult);
+    e.hp = e.max_hp = curve_hp;
+    float twist_speed = (run.theme.stage_twist == 1 || run.theme.stage_twist == 6) ? 1.16f : 1.0f;
+    e.speed = st.speed * run.rng.uniform(0.88f, 1.12f) * twist_speed * ds.speed_mult;
     e.radius = st.radius;
     e.wall_dps = st.wall_dps * wall_damage_mult(run);
     e.knock_resist = st.knock_resist;
@@ -570,27 +671,49 @@ Enemy& spawn_enemy(Run& run, const SpawnEvent& ev) {
     e.mini_boss = ev.mini_boss;
     e.wobble_seed = run.rng.uniform(0, 100);
     e.anim = run.rng.uniform(0, 10);
-    e.stop_y = ev.type == EnemyType::Healer ? run.rng.uniform(360, 560) : run.rng.uniform(420, 620);
-    e.action_timer = run.rng.uniform(1.2f, 2.6f);
+    e.stop_y = ev.type == EnemyType::Necromancer ? run.rng.uniform(310, 460)
+               : ev.type == EnemyType::Healer    ? run.rng.uniform(350, 520)
+               : ev.type == EnemyType::Disruptor ? run.rng.uniform(380, 540)
+                                                 : run.rng.uniform(420, 620);
+    e.action_timer = run.rng.uniform(1.4f, 2.8f);
     e.burrow_timer = run.rng.uniform(2.0f, 3.8f);
-    if (ev.type == EnemyType::Warlord) e.armor = 0.2f;
-    if (run.theme.stage_twist == 2 && ev.type != EnemyType::Barrel && ev.type != EnemyType::Boss) {
+    e.phase_blink_t = run.rng.uniform(2.2f, 3.6f);
+    e.ai_target_x = e.pos.x;
+    e.ai_rethink_t = run.rng.uniform(0.15f, 0.55f);
+    if (ev.type == EnemyType::Warlord) e.armor = 0.22f;
+    if (ev.type == EnemyType::Juggernaut) e.armor = 0.55f;
+    if ((run.theme.stage_twist == 2 || run.theme.stage_twist == 9) && ev.type != EnemyType::Barrel &&
+        ev.type != EnemyType::Boss) {
         e.armor = std::max(e.armor, 0.16f);
     }
     if (ev.type == EnemyType::Boss) {
-        e.pos.y = SPAWN_Y - 40;
+        e.pos.y = SPAWN_Y - 52.0f;
+        e.entering = true;
+        // Scale boss HP against BOTH the stage curve AND real player firepower (squad + turrets) so
+        // bosses are ALWAYS a thrilling multi-phase clash rather than evaporating in 1 second!
+        float dps = effective_total_dps(run);
+        bool capstone = !ev.mini_boss && (run.stage == 10 || run.stage == 15 || run.stage == 20);
+        float target_sec = (ev.mini_boss ? 17.5f : (capstone ? 36.0f : 29.0f)) * ds.boss_hp_mult;
+        float adaptive_hp = dps * target_sec;
+        e.hp = e.max_hp = std::max(curve_hp, adaptive_hp);
         if (ev.mini_boss) {
-            e.radius = 64;
-            e.wall_dps *= 0.5f;
-            e.xp = 25;
-            e.coins = 30;
-        } else if (run.theme.stage_twist == 4) {
-            // Stage 10 Finale Boss: MALAKOR, ECLIPSE SOVEREIGN!
-            e.radius = 94.0f;
-            e.hp = e.max_hp = e.max_hp * 1.20f;
+            e.radius = 66.0f;
+            e.wall_dps *= 0.55f;
+            e.xp = 30;
+            e.coins = 36;
+        } else if (capstone) {
+            e.radius = run.stage == 20 ? 98.0f : 94.0f;
+            e.hp = e.max_hp = e.max_hp * (run.stage == 20 ? 1.25f : 1.15f);
+        }
+        const BossGenome& g = ev.mini_boss ? run.mini_boss : run.boss;
+        if (g.has(BossPower::Shielded)) {
+            e.shield_hp = e.shield_max = e.max_hp * (ev.mini_boss ? 0.22f : 0.26f);
+        }
+        if (g.has(BossPower::ArmorPlating)) {
+            e.armor = std::max(e.armor, 0.22f);
         }
         e.action_timer = 5.0f;
-        e.power_timer = 3.2f;
+        e.power_timer = 1.6f;
     }
     switch (run.mod) {
     case WaveMod::Fast:
@@ -611,6 +734,17 @@ Enemy& spawn_enemy(Run& run, const SpawnEvent& ev) {
             e.coins *= 2;
         }
         break;
+    case WaveMod::Siege:
+        if (ev.type != EnemyType::Boss && ev.type != EnemyType::Barrel) {
+            e.armor = std::max(e.armor, 0.22f);
+            e.hp = e.max_hp = e.hp * 1.2f;
+        }
+        break;
+    case WaveMod::Ambush:
+        if (ev.type != EnemyType::Boss && ev.type != EnemyType::Barrel) {
+            e.speed *= 1.22f;
+        }
+        break;
     default:
         break;
     }
@@ -623,17 +757,18 @@ Enemy& spawn_enemy(Run& run, const SpawnEvent& ev) {
         return run.new_enemies.back();
     }
     float elite_chance =
-        ev.type == EnemyType::Boss ? 0.0f : std::min(0.06f, 0.004f * static_cast<float>(d.wave + 3 * (d.stage - 1)));
-    if (run.mod == WaveMod::Elite) elite_chance = std::max(0.12f, elite_chance * 5.0f);
-    if (ev.type != EnemyType::Walker && ev.type != EnemyType::Runner) elite_chance *= 3.0f;
-    if (run.rng.chance(elite_chance)) {
+        ev.type == EnemyType::Boss ? 0.0f : std::min(0.08f, 0.0045f * static_cast<float>(d.wave + 2 * (d.stage - 1)));
+    elite_chance *= ds.elite_mult;
+    if (run.mod == WaveMod::Elite) elite_chance = std::max(0.14f, elite_chance * 4.5f);
+    if (ev.type != EnemyType::Walker && ev.type != EnemyType::Runner) elite_chance *= 2.8f;
+    if (run.rng.chance(std::min(0.45f, elite_chance))) {
         e.elite = true;
-        e.hp = e.max_hp = e.hp * 4.0f;
-        e.radius *= 1.3f;
+        e.hp = e.max_hp = e.hp * 3.6f;
+        e.radius *= 1.26f;
         e.coins *= 5;
         e.xp *= 4;
         e.knock_resist = std::min(1.0f, e.knock_resist + 0.4f);
-        e.shield_hp *= 2.0f;
+        e.shield_hp *= 1.8f;
         e.shield_max = e.shield_hp;
     }
     run.new_enemies.push_back(e);
@@ -668,6 +803,32 @@ float squad_power(const Run& run) {
     return total * over * (1.0f + crit_c * (run.stats.crit_mult - 1.0f));
 }
 
+// Measures real sustained single-target DPS (squad + built turrets + boss-slaying cards) for adaptive boss HP!
+float effective_total_dps(const Run& run) {
+    float dps = squad_power(run);
+    if (run.stats.boss_bonus > 0.0f) dps *= 1.0f + run.stats.boss_bonus * 0.90f;
+    if (run.stats.execute_bonus > 0.0f) dps *= 1.0f + run.stats.execute_bonus * 0.35f;
+    if (run.stats.phantom_barrage) dps *= 1.45f;
+    if (run.stats.explosive_radius > 0.0f) dps *= 1.22f;
+    if (run.stats.inferno) dps *= 1.20f;
+    if (run.stats.shatter) dps *= 1.15f;
+    if (run.stats.chain_level > 0) dps *= 1.0f + 0.08f * static_cast<float>(run.stats.chain_level);
+    auto d = difficulty_for(run);
+    for (const auto& t : run.turrets) {
+        if (t.type == TurretType::None || t.level <= 0) continue;
+        float td = turret_damage(t.type, t.level, d.stage) * run.stats.turret_damage_mult;
+        float iv = std::max(0.05f, turret_interval(t.type, t.level) / run.stats.turret_rate_mult);
+        float mult = 1.0f;
+        if (t.type == TurretType::Cannon && t.level >= 5) mult = 1.8f;
+        if (t.type == TurretType::Missile) mult = t.level >= 5 ? 3.5f : t.level >= 3 ? 2.6f : 1.5f;
+        if (t.type == TurretType::Laser && t.level >= 5) mult = 1.7f;
+        if (t.type == TurretType::Frost && t.level >= 5) mult = 1.8f;
+        if (t.type == TurretType::Tesla && t.level >= 5) mult = 1.8f;
+        dps += (td / iv) * mult;
+    }
+    return std::max(40.0f, dps);
+}
+
 float shots_per_second(const Run& run) {
     float total = 0.0f;
     for (size_t i = 0; i < run.squad.size(); ++i) {
@@ -680,19 +841,26 @@ void init_stage_zones(Run& run) {
     run.zones.clear();
     run.boss_waves.clear();
     run.boss_beams.clear();
+    run.boss_meteors.clear();
+    run.emp_bolts.clear();
+    run.boss_casting.clear();
+    run.boss_casting_t = 0.0f;
     run.wind_force = 0.0f;
     run.wind_timer = 0.0f;
     run.hazard_timer = 7.0f;
     Rng zrng{static_cast<uint64_t>(run.theme.key) * 6151ull + 31337ull};
     switch (run.theme.hazard) {
-    case StageHazard::Permafrost:
-        for (int i = 0; i < 3; ++i) {
-            float x = 140.0f + static_cast<float>(i) * 220.0f + zrng.uniform(-35, 35);
-            float y = 340.0f + static_cast<float>(i % 2) * 240.0f + zrng.uniform(-50, 50);
+    case StageHazard::Permafrost: {
+        int cnt = run.theme.stage_twist == 5 ? 4 : 3;
+        for (int i = 0; i < cnt; ++i) {
+            float x = 120.0f + static_cast<float>(i) * (480.0f / static_cast<float>(std::max(1, cnt - 1))) +
+                      zrng.uniform(-30, 30);
+            float y = 330.0f + static_cast<float>(i % 2) * 235.0f + zrng.uniform(-45, 45);
             run.zones.push_back(
                 {ZoneKind::IceSlick, {x, y}, zrng.uniform(76, 98), 0.0f, -1.0f, 0.0f, zrng.uniform(0, 100), true});
         }
         break;
+    }
     case StageHazard::Magma: {
         int cnt = run.theme.stage_twist == 3 ? 4 : 3;
         for (int i = 0; i < cnt; ++i) {
@@ -710,13 +878,16 @@ void init_stage_zones(Run& run) {
         }
         break;
     }
-    case StageHazard::ToxicMire:
-        for (int i = 0; i < 2; ++i) {
-            float x = 180.0f + static_cast<float>(i) * 360.0f + zrng.uniform(-40, 40);
-            float y = 420.0f + static_cast<float>(i) * 190.0f + zrng.uniform(-40, 40);
-            run.zones.push_back({ZoneKind::SporeCloud, {x, y}, 84.0f, 0.0f, -1.0f, 0.0f, zrng.uniform(0, 100), true});
+    case StageHazard::ToxicMire: {
+        int cnt = run.theme.stage_twist == 8 ? 3 : 2;
+        for (int i = 0; i < cnt; ++i) {
+            float x = 140.0f + static_cast<float>(i) * (440.0f / static_cast<float>(std::max(1, cnt - 1))) +
+                      zrng.uniform(-35, 35);
+            float y = 390.0f + static_cast<float>(i % 2) * 210.0f + zrng.uniform(-40, 40);
+            run.zones.push_back({ZoneKind::SporeCloud, {x, y}, 86.0f, 0.0f, -1.0f, 0.0f, zrng.uniform(0, 100), true});
         }
         break;
+    }
     case StageHazard::Leylines: {
         int cnt = run.theme.stage_twist == 4 ? 4 : 3;
         for (int i = 0; i < cnt; ++i) {
@@ -727,6 +898,59 @@ void init_stage_zones(Run& run) {
         }
         break;
     }
+    case StageHazard::TidalSurge: {
+        // Electric coral tide-pools + periodic riptide currents!
+        int cnt = run.theme.stage_twist == 7 ? 3 : 2;
+        for (int i = 0; i < cnt; ++i) {
+            float x = 145.0f + static_cast<float>(i) * (430.0f / static_cast<float>(std::max(1, cnt - 1))) +
+                      zrng.uniform(-30, 30);
+            float y = 360.0f + static_cast<float>(i % 2) * 230.0f + zrng.uniform(-35, 35);
+            run.zones.push_back(
+                {ZoneKind::TidePool, {x, y}, 82.0f, zrng.uniform(1.5f, 3.5f), -1.0f, 0.0f, zrng.uniform(0, 100), true});
+        }
+        break;
+    }
+    case StageHazard::ConveyorGrid: {
+        // High-speed iron conveyor lanes that rush enemies downward + glowing smelter pads that ignite shots!
+        int belts = run.theme.stage_twist == 6 ? 3 : 2;
+        for (int i = 0; i < belts; ++i) {
+            float x = belts == 2 ? (i == 0 ? 185.0f : 535.0f) : (140.0f + static_cast<float>(i) * 220.0f);
+            run.zones.push_back(
+                {ZoneKind::ConveyorLane, {x, 470.0f}, 62.0f, 0.0f, -1.0f, 0.0f, zrng.uniform(0, 100), true});
+        }
+        for (int i = 0; i < 2; ++i) {
+            float x = 230.0f + static_cast<float>(i) * 260.0f;
+            run.zones.push_back(
+                {ZoneKind::ForgePad, {x, 700.0f}, 68.0f, 0.0f, -1.0f, 0.0f, zrng.uniform(0, 100), true});
+        }
+        break;
+    }
+    case StageHazard::CursedGround: {
+        // Shootable Soul Altars that shield nearby undead until shattered in a soul-fire burst!
+        int cnt = run.theme.stage_twist == 9 ? 3 : 2;
+        float altar_hp = std::max(120.0f, squad_power(run) * 2.4f);
+        for (int i = 0; i < cnt; ++i) {
+            float x = cnt == 2 ? (i == 0 ? 195.0f : 525.0f) : (140.0f + static_cast<float>(i) * 220.0f);
+            float y = 370.0f + static_cast<float>(i % 2) * 165.0f;
+            StageZone sz;
+            sz.kind = ZoneKind::SoulAltar;
+            sz.pos = {x, y};
+            sz.radius = 128.0f;
+            sz.max_life = -1.0f;
+            sz.seed = zrng.uniform(0, 100);
+            sz.hp = sz.max_hp = altar_hp;
+            run.zones.push_back(sz);
+        }
+        break;
+    }
+    case StageHazard::GravityRift: {
+        // Chrono-Wells slow foes & supercharge shots; paired Rift Portals warp enemies across lanes!
+        run.zones.push_back({ZoneKind::ChronoWell, {205.0f, 650.0f}, 82.0f, 0.0f, -1.0f, 0.0f, 1.0f, true});
+        run.zones.push_back({ZoneKind::ChronoWell, {515.0f, 650.0f}, 82.0f, 0.0f, -1.0f, 0.0f, 2.0f, true});
+        run.zones.push_back({ZoneKind::RiftPortal, {150.0f, 360.0f}, 56.0f, 0.0f, -1.0f, 0.0f, 10.0f, true});
+        run.zones.push_back({ZoneKind::RiftPortal, {570.0f, 430.0f}, 56.0f, 0.0f, -1.0f, 0.0f, 20.0f, true});
+        break;
+    }
     case StageHazard::Bountiful:
     case StageHazard::Sandstorm:
         break;
@@ -735,24 +959,44 @@ void init_stage_zones(Run& run) {
 
 void update_stage_hazards(Ctx& c, float dt) {
     auto& run = c.run;
-    // Sandstorm periodic gusts in Desert biome
-    if (run.theme.hazard == StageHazard::Sandstorm && run.phase == WavePhase::Fighting) {
+    // Periodic lateral gusts/riptides in Desert (Sandstorm), Sunken Abyss (TidalSurge), & Shattered Glacier (Blizzard)!
+    bool has_gust = (run.theme.hazard == StageHazard::Sandstorm || run.theme.hazard == StageHazard::TidalSurge ||
+                     run.theme.stage_twist == 5);
+    if (has_gust && run.phase == WavePhase::Fighting) {
         if (run.wind_timer > 0.0f) {
             run.wind_timer -= dt;
             if (run.wind_timer <= 0.0f) run.wind_force = 0.0f;
         } else {
             run.hazard_timer -= dt;
             if (run.hazard_timer <= 0.0f) {
-                run.hazard_timer = run.rng.uniform(11.0f, 16.0f);
-                run.wind_timer = 4.5f;
-                run.wind_force = run.rng.chance(0.5f) ? 85.0f : -85.0f;
-                float_text(run, "SANDSTORM GUST!", {VIRTUAL_W * 0.5f, 240}, Color{245, 200, 115, 255}, 30.0f, 1.4f);
+                bool tidal = run.theme.hazard == StageHazard::TidalSurge;
+                bool blizzard = run.theme.stage_twist == 5;
+                run.hazard_timer = run.rng.uniform(tidal ? 9.5f : 11.0f, tidal ? 14.0f : 16.0f);
+                run.wind_timer = tidal ? 4.8f : 4.5f;
+                float strength = tidal ? (run.theme.stage_twist == 7 ? 135.0f : 105.0f) : (blizzard ? 95.0f : 85.0f);
+                run.wind_force = run.rng.chance(0.5f) ? strength : -strength;
+                if (tidal) {
+                    float_text(run, "TIDAL RIPTIDE!", {VIRTUAL_W * 0.5f, 240}, Color{75, 235, 230, 255}, 30.0f, 1.4f);
+                } else if (blizzard) {
+                    float_text(run, "BLIZZARD SQUALL!", {VIRTUAL_W * 0.5f, 240}, Color{140, 235, 255, 255}, 30.0f,
+                               1.4f);
+                } else {
+                    float_text(run, "SANDSTORM GUST!", {VIRTUAL_W * 0.5f, 240}, Color{245, 200, 115, 255}, 30.0f, 1.4f);
+                }
             }
         }
     }
 
+    // Collect active Rift Portals for cross-lane teleporting.
+    Vec2 portals[4];
+    int portal_n = 0;
+    for (const auto& z : run.zones) {
+        if (z.active && z.kind == ZoneKind::RiftPortal && portal_n < 4) portals[portal_n++] = z.pos;
+    }
+
     for (auto& z : run.zones) {
         if (!z.active) continue;
+        z.hit_flash = std::max(0.0f, z.hit_flash - dt);
         if (z.max_life > 0.0f) {
             z.timer -= dt;
             if (z.timer <= 0.0f) {
@@ -792,10 +1036,11 @@ void update_stage_hazards(Ctx& c, float dt) {
         case ZoneKind::SporeCloud:
             g_grid.query(z.pos, z.radius, [&](int i) {
                 auto& e = run.enemies[static_cast<size_t>(i)];
-                if (e.dead || e.type == EnemyType::Barrel) return;
+                if (e.dead || e.type == EnemyType::Barrel || e.entering || e.phase_invuln > 0.0f) return;
                 if (e.pos.distance_to(z.pos) < z.radius + e.radius * 0.5f) {
                     e.corrode_timer = std::max(e.corrode_timer, 1.5f);
                     float dot = std::max(4.0f, run.stats.damage * 0.35f) * dt;
+                    if (e.type == EnemyType::Boss) dot = std::min(dot, e.max_hp * 0.008f * dt);
                     e.hp -= dot;
                     run.tally.damage_dealt += dot;
                     if (e.hp <= 0.0f) kill_enemy(c, i);
@@ -818,7 +1063,81 @@ void update_stage_hazards(Ctx& c, float dt) {
                                   Color{255, 130, 40, 220}, PFire, 1.5f);
             }
             break;
+        case ZoneKind::TidePool:
+            // Electrified coral tide-pool: pulses cyan chain-lightning through enemies stepping inside!
+            z.timer -= dt;
+            if (z.timer <= 0.0f) {
+                z.timer = 2.6f;
+                int first = nearest_enemy(run, z.pos, z.radius * 1.15f, -1);
+                if (first >= 0) {
+                    float zdmg = std::max(24.0f, run.stats.damage * 2.8f);
+                    chain_lightning(c, first, 4, zdmg, z.pos, Color{85, 240, 235, 255}, false);
+                    shockwave(run, z.pos, 16.0f, z.radius * 1.1f, 0.3f, Color{85, 240, 235, 190});
+                    c.game.sound.play(Sfx::Zap, 0.35f, 1.3f);
+                }
+            }
+            break;
+        case ZoneKind::ConveyorLane:
+            // Vertical steel conveyor belt speeds advancing ground enemies down that lane!
+            for (auto& e : run.enemies) {
+                if (e.dead || e.at_wall || e.type == EnemyType::Flyer || e.type == EnemyType::Boss ||
+                    e.type == EnemyType::Barrel || e.freeze_timer > 0.0f) {
+                    continue;
+                }
+                float half_h = std::min(155.0f, z.radius * 2.4f);
+                if (std::abs(e.pos.x - z.pos.x) < z.radius && std::abs(e.pos.y - z.pos.y) < half_h) {
+                    float boost = run.theme.stage_twist == 6 ? 56.0f : 42.0f;
+                    e.pos.y += boost * dt;
+                }
+            }
+            break;
+        case ZoneKind::SoulAltar:
+            // Active Soul Altar shields nearby undead until destroyed; respawns after 16s!
+            if (z.respawn_t > 0.0f) {
+                z.respawn_t -= dt;
+                if (z.respawn_t <= 0.0f) {
+                    z.hp = z.max_hp = std::max(120.0f, squad_power(run) * 2.4f);
+                    shockwave(run, z.pos, 14.0f, 95.0f, 0.4f, Color{125, 250, 200, 190});
+                }
+            } else {
+                g_grid.query(z.pos, z.radius, [&](int i) {
+                    auto& e = run.enemies[static_cast<size_t>(i)];
+                    if (e.dead || e.type == EnemyType::Barrel || e.type == EnemyType::Boss) return;
+                    if (e.pos.distance_to(z.pos) < z.radius) {
+                        e.soul_shield_t = 0.35f;
+                    }
+                });
+            }
+            break;
+        case ZoneKind::ChronoWell:
+            // Cosmic Chrono-Well slows non-boss enemies inside by 55%!
+            g_grid.query(z.pos, z.radius, [&](int i) {
+                auto& e = run.enemies[static_cast<size_t>(i)];
+                if (e.dead || e.type == EnemyType::Barrel) return;
+                if (e.pos.distance_to(z.pos) < z.radius + e.radius * 0.4f) {
+                    e.slow_timer = std::max(e.slow_timer, 0.5f);
+                    e.slow_factor = std::min(e.slow_factor, e.type == EnemyType::Boss ? 0.78f : 0.48f);
+                }
+            });
+            break;
+        case ZoneKind::RiftPortal:
+            // Warps enemies stepping into a Rift Portal to the sister portal across the battlefield!
+            if (portal_n >= 2) {
+                Vec2 dest = (portals[0].distance_to(z.pos) < 5.0f) ? portals[1] : portals[0];
+                g_grid.query(z.pos, z.radius * 0.72f, [&](int i) {
+                    auto& e = run.enemies[static_cast<size_t>(i)];
+                    if (e.dead || e.type == EnemyType::Boss || e.type == EnemyType::Barrel || e.rift_cd > 0.0f) return;
+                    if (e.pos.distance_to(z.pos) < z.radius * 0.65f) {
+                        e.rift_cd = 4.5f;
+                        burst(run, e.pos, 6, Color{230, 120, 255, 255}, 150.0f, 4.0f, PStar, 0.35f);
+                        e.pos = dest + Vec2{run.rng.uniform(-22, 22), run.rng.uniform(12, 32)};
+                        burst(run, e.pos, 6, Color{230, 120, 255, 255}, 150.0f, 4.0f, PStar, 0.35f);
+                    }
+                });
+            }
+            break;
         case ZoneKind::Leyline:
+        case ZoneKind::ForgePad:
         case ZoneKind::Vortex:
             break;
         }
@@ -840,7 +1159,10 @@ void fire_squad(Ctx& c, float dt) {
     front.clear();
     for (int i = 0; i < static_cast<int>(run.enemies.size()); ++i) {
         const auto& e = run.enemies[static_cast<size_t>(i)];
-        if (!e.dead && !e.burrowed && e.pos.y > HUD_TOP && e.pos.y < WALL_TOP + 10.0f) front.push_back(i);
+        if (!e.dead && !e.burrowed && !e.entering && e.phase_ghost_t <= 0.0f && e.pos.y > HUD_TOP &&
+            e.pos.y < WALL_TOP + 10.0f) {
+            front.push_back(i);
+        }
     }
     size_t keep = std::min<size_t>(front.size(), 80);
     std::partial_sort(front.begin(), front.begin() + static_cast<long>(keep), front.end(), [&](int a, int b) {
@@ -860,10 +1182,13 @@ void fire_squad(Ctx& c, float dt) {
             if (std::abs(off) > aim_cone) continue;
             if (!elite_hunt) return {-PI / 2 + off, idx};
             float prio = e.pos.y;
-            if (e.type == EnemyType::Boss) prio += 900.0f;
+            if (e.type == EnemyType::Boss && !e.is_clone) prio += 900.0f;
             if (e.elite) prio += 600.0f;
-            if (e.type == EnemyType::Healer || e.type == EnemyType::Warlord || e.type == EnemyType::Spitter)
-                prio += 480.0f;
+            if (e.type == EnemyType::Healer || e.type == EnemyType::Warlord || e.type == EnemyType::Spitter ||
+                e.type == EnemyType::Disruptor || e.type == EnemyType::Necromancer) {
+                prio += 520.0f;
+            }
+            if (e.type == EnemyType::Juggernaut) prio += 360.0f;
             if (prio > best_score) {
                 best_score = prio;
                 best_idx = idx;
@@ -1175,15 +1500,43 @@ void update_bullets(Ctx& c, float dt) {
             b.alive = false;
             continue;
         }
-        // Check Arcane Leyline supercharge and Boss Vortex gravity wells.
+        // Check Arcane Leylines, Forge Pads, Chrono-Wells, Soul Altars, and Boss Vortexes.
         if (!run.zones.empty()) {
-            for (const auto& z : run.zones) {
+            for (auto& z : run.zones) {
                 if (!z.active) continue;
                 if (z.kind == ZoneKind::Leyline && !b.supercharged) {
                     if ((b.pos - z.pos).length_sq() < z.radius * z.radius) {
                         b.supercharged = true;
                         b.damage *= 1.35f;
                         additive_particle(run, b.pos, {}, 0.14f, 6.0f, 18.0f, Color{185, 130, 255, 220}, PGlow, 0.0f);
+                    }
+                } else if (z.kind == ZoneKind::ForgePad && !b.supercharged) {
+                    if ((b.pos - z.pos).length_sq() < z.radius * z.radius) {
+                        b.supercharged = true;
+                        b.damage *= 1.30f;
+                        additive_particle(run, b.pos, {}, 0.14f, 6.0f, 18.0f, Color{255, 155, 55, 220}, PFire, 0.0f);
+                    }
+                } else if (z.kind == ZoneKind::ChronoWell && !b.supercharged) {
+                    if ((b.pos - z.pos).length_sq() < z.radius * z.radius) {
+                        b.supercharged = true;
+                        b.damage *= 1.25f;
+                        additive_particle(run, b.pos, {}, 0.14f, 6.0f, 18.0f, Color{125, 225, 255, 220}, PGlow, 0.0f);
+                    }
+                } else if (z.kind == ZoneKind::SoulAltar && z.respawn_t <= 0.0f && !b.shard && !b.phantom) {
+                    constexpr float ALTAR_HIT_R = 26.0f;
+                    if ((b.pos - z.pos).length_sq() < (ALTAR_HIT_R + b.radius) * (ALTAR_HIT_R + b.radius)) {
+                        b.alive = false;
+                        z.hp -= b.damage;
+                        z.hit_flash = 0.08f;
+                        if (z.hp <= 0.0f) {
+                            z.hp = 0.0f;
+                            z.respawn_t = 16.0f;
+                            float blast = std::max(run.stats.damage * 14.0f, z.max_hp * 2.4f);
+                            explode(c, z.pos, 155.0f, blast, true, Color{120, 255, 200, 255}, true, true, false);
+                            float_text(run, "ALTAR SHATTERED!", z.pos + Vec2{0, -34}, Color{135, 255, 210, 255}, 30.0f,
+                                       1.2f);
+                        }
+                        break;
                     }
                 } else if (z.kind == ZoneKind::Vortex && !b.flame && !b.shard && !b.armor_pierce) {
                     float vr = z.radius * 0.72f;
@@ -1242,7 +1595,7 @@ void update_bullets(Ctx& c, float dt) {
         g_grid.find(b.pos, b.radius, [&](int i) {
             if (i == b.last_hit) return false;
             const auto& e = run.enemies[static_cast<size_t>(i)];
-            if (e.dead || e.burrowed) return false;
+            if (e.dead || e.burrowed || e.entering || e.phase_ghost_t > 0.0f) return false;
             float rr = e.radius + b.radius;
             if ((e.pos - b.pos).length_sq() >= rr * rr) return false;
             target = i;
@@ -1392,6 +1745,7 @@ void damage_wall(Ctx& c, float amount, Vec2 at) {
         if (amount <= 0.0f) return;
     }
     run.wall_hp -= amount;
+    run.tally.wall_damage_taken += amount;
     run.wall_damage_rate += amount;
     if (amount > 8.0f) {
         run.wall_flash = 0.12f;
@@ -1409,24 +1763,148 @@ void damage_wall(Ctx& c, float amount, Vec2 at) {
     }
 }
 
+// Evaluates the battlefield (squad position + active unjammed turrets) to find the least-defended flank lane.
+float smart_exposed_lane_x(const Run& run, float margin, float prefer_away_from_x = -1.0f) {
+    float best_x = VIRTUAL_W * 0.5f;
+    float best_score = -1e9f;
+    constexpr int LANES = 7;
+    for (int i = 0; i < LANES; ++i) {
+        float lx = margin + (VIRTUAL_W - margin * 2.0f) * static_cast<float>(i) / static_cast<float>(LANES - 1);
+        float score = std::abs(lx - run.squad_x) * 1.15f;
+        if (prefer_away_from_x >= 0.0f) score += std::abs(lx - prefer_away_from_x) * 0.45f;
+        for (int s = 0; s < TURRET_SLOTS; ++s) {
+            const auto& t = run.turrets[static_cast<size_t>(s)];
+            if (t.type == TurretType::None || t.jam_timer > 0.5f) continue;
+            float d = std::abs(lx - TURRET_SLOT_X[s]);
+            if (d < 170.0f) score -= (170.0f - d) * (0.25f + 0.08f * static_cast<float>(t.level));
+        }
+        if (score > best_score) {
+            best_score = score;
+            best_x = lx;
+        }
+    }
+    return best_x;
+}
+
+// Threat-prioritized EMP targeting: always prefers UNJAMMED, highest-level, highest-DPS turrets!
+void fire_emp_at_turret(Ctx& c, Vec2 origin, float jam_dur, Color col, int max_bolts = 1) {
+    auto& run = c.run;
+    struct Candidate {
+        int slot;
+        float score;
+    };
+    std::vector<Candidate> cands;
+    for (int s = 0; s < TURRET_SLOTS; ++s) {
+        const auto& t = run.turrets[static_cast<size_t>(s)];
+        if (t.type == TurretType::None) continue;
+        float sc = static_cast<float>(t.level) * 18.0f;
+        if (t.jam_timer <= 0.35f)
+            sc += 110.0f; // strongly prioritize active unjammed turrets
+        else
+            sc -= t.jam_timer * 20.0f;
+        if (t.type == TurretType::Laser)
+            sc += 14.0f;
+        else if (t.type == TurretType::Missile)
+            sc += 11.0f;
+        else if (t.type == TurretType::Tesla)
+            sc += 9.0f;
+        else if (t.type == TurretType::Frost)
+            sc += 7.0f;
+        sc -= std::abs(TURRET_SLOT_X[s] - origin.x) * 0.03f;
+        cands.push_back({s, sc});
+    }
+    if (cands.empty()) {
+        // No turrets yet: hurl an electric plasma bolt at the wall near the squad's lane!
+        Vec2 tgt{std::clamp(run.squad_x + run.rng.uniform(-75, 75), 60.0f, VIRTUAL_W - 60.0f), WALL_TOP + 12.0f};
+        Vec2 v = (tgt - origin).normalized() * 400.0f;
+        run.acids.push_back({origin, v, 24.0f * wall_damage_mult(run)});
+        return;
+    }
+    std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
+    for (int k = 0; k < max_bolts && k < static_cast<int>(cands.size()); ++k) {
+        int slot = cands[static_cast<size_t>(k)].slot;
+        run.emp_bolts.push_back({origin, {TURRET_SLOT_X[slot], TURRET_Y}, slot, 390.0f, jam_dur, col, true});
+    }
+    c.game.sound.play(Sfx::Zap, 0.55f, 0.85f);
+}
+
 void update_boss(Ctx& c, int idx, float dt) {
     auto& run = c.run;
     auto& e = run.enemies[static_cast<size_t>(idx)];
     const BossGenome& g = e.mini_boss ? run.mini_boss : run.boss;
-    if (e.pos.y < HUD_TOP) return;
+
+    // Dramatic fast entrance descent with invulnerability so bosses NEVER die off-screen!
+    if (e.entering) {
+        e.pos.y += 115.0f * dt;
+        if (run.rng.chance(dt * 24.0f)) {
+            additive_particle(run, e.pos + Vec2{run.rng.uniform(-e.radius, e.radius), run.rng.uniform(-18, 18)},
+                              {0, -35}, 0.3f, 12.0f, 3.0f, g.accent, PGlow, 1.5f);
+        }
+        if (e.pos.y >= HUD_TOP + 42.0f) {
+            e.pos.y = HUD_TOP + 42.0f;
+            e.entering = false;
+            c.game.sound.play(Sfx::BossRoar, 0.95f, e.mini_boss ? 1.15f : 0.9f);
+            add_shake(run, e.mini_boss ? 10.0f : 16.0f);
+            run.zoom_kick = std::max(run.zoom_kick, e.mini_boss ? 0.45f : 0.7f);
+            shockwave(run, e.pos, e.radius * 0.5f, e.radius * 3.8f, 0.5f, with_alpha(g.accent, 0.9f));
+        }
+        return;
+    }
+
+    // Mirage clones drift toward the player's squad lane to bait gunfire & distract turrets, firing light bolts.
+    if (e.is_clone) {
+        e.decoy_life -= dt;
+        e.power_timer -= dt;
+        float dx = run.squad_x - e.pos.x;
+        if (std::abs(dx) > 18.0f) {
+            e.pos.x = std::clamp(e.pos.x + (dx > 0.0f ? 1.0f : -1.0f) * 58.0f * dt, e.radius + 18.0f,
+                                 VIRTUAL_W - e.radius - 18.0f);
+        }
+        if (e.power_timer <= 0.0f) {
+            e.power_timer = 2.5f;
+            Vec2 tgt{std::clamp(run.squad_x + run.rng.uniform(-70, 70), 50.0f, VIRTUAL_W - 50.0f), WALL_TOP + 15.0f};
+            run.acids.push_back({e.pos, (tgt - e.pos).normalized() * 390.0f, 12.0f * wall_damage_mult(run)});
+        }
+        if (e.decoy_life <= 0.0f) {
+            e.dead = true;
+            burst(run, e.pos, 12, Color{220, 140, 255, 255}, 200.0f, 5.0f, PStar, 0.4f);
+        }
+        return;
+    }
+
+    if (e.phase_invuln > 0.0f) return;
+
     e.dash = std::max(0.0f, e.dash - dt);
+    for (float& cd : e.power_cds) cd = std::max(0.0f, cd - dt);
     Vec2 boss_pos = e.pos;
     float boss_r = e.radius;
+    const auto& ds = difficulty_spec(run.difficulty);
 
-    // Main stage bosses transform into Phase 2 at 50% HP with a dramatic roar and bonus coin shower!
-    if (!e.mini_boss && !e.phase2 && e.hp < e.max_hp * 0.5f) {
-        e.phase2 = true;
-        c.game.sound.play(Sfx::BossRoar, 1.0f, 0.85f);
-        add_shake(run, 18.0f);
-        run.zoom_kick = 0.7f;
-        shockwave(run, boss_pos, boss_r * 0.5f, boss_r * 4.5f, 0.55f, with_alpha(g.accent, 0.9f));
-        run.banner = {"PHASE 2!", std::format("{} UNLEASHES FULL POWER", g.name), g.accent, 2.0f, 2.0f};
-        spawn_coins(run, boss_pos, 35 + 15 * difficulty_for(run).stage);
+    // Tactical Boss Positioning: strafe intelligently based on role & player focus fire!
+    if (!e.at_wall && e.dash <= 0.0f && e.telegraph_t <= 0.0f) {
+        e.ai_rethink_t -= dt;
+        if (e.ai_rethink_t <= 0.0f) {
+            e.ai_rethink_t = 0.85f;
+            bool caster = g.has(BossPower::LaserSweep) || g.has(BossPower::Meteor) || g.has(BossPower::EMP) ||
+                          g.has(BossPower::Vortex) || g.has(BossPower::Necromancer) || g.has(BossPower::Healer) ||
+                          g.has(BossPower::Clone);
+            bool heavy_focus = e.recent_dmg > e.max_hp * 0.032f;
+            if (caster || heavy_focus) {
+                // Evade direct squad fire lane and flank toward exposed wall/turret zones!
+                e.ai_target_x = smart_exposed_lane_x(run, boss_r + 36.0f, boss_pos.x);
+            } else {
+                // Bruiser bosses advance toward an aggressive central/off-center siege lane
+                float offset = (boss_pos.x < VIRTUAL_W * 0.5f) ? 120.0f : -120.0f;
+                e.ai_target_x = std::clamp(run.squad_x + offset, boss_r + 36.0f, VIRTUAL_W - boss_r - 36.0f);
+            }
+        }
+        float dx = e.ai_target_x - e.pos.x;
+        float strafe_spd = (e.phase3 ? 72.0f : e.phase2 ? 60.0f : 48.0f) * (e.slow_timer > 0.0f ? e.slow_factor : 1.0f);
+        if (std::abs(dx) > 10.0f) {
+            float step_x = std::clamp(dx, -strafe_spd * dt, strafe_spd * dt);
+            e.pos.x = std::clamp(e.pos.x + step_x, boss_r + 22.0f, VIRTUAL_W - boss_r - 22.0f);
+            boss_pos = e.pos;
+        }
     }
 
     // Resolve active windup telegraph.
@@ -1436,89 +1914,463 @@ void update_boss(Ctx& c, int idx, float dt) {
             int kind = e.telegraph_kind;
             e.telegraph_kind = 0;
             if (kind == 1 && !e.at_wall) {
-                e.dash = 0.75f;
-                c.game.sound.play(Sfx::BossRoar, 0.65f, 1.5f);
+                // High-speed Charge!
+                e.dash = e.phase2 ? 0.95f : 0.78f;
+                c.game.sound.play(Sfx::BossRoar, 0.7f, 1.45f);
                 float_text(run, "CHARGE!", boss_pos + Vec2{0, -boss_r - 20}, Color{255, 120, 80, 255}, 30.0f);
             } else if (kind == 2) {
-                // Seismic Shockwave Slam!
-                c.game.sound.play(Sfx::BigExplosion, 0.75f, 0.85f);
+                // Seismic Shockwave Slam (triple-lane waves in Phase 2/3!)
+                c.game.sound.play(Sfx::BigExplosion, 0.78f, 0.85f);
                 add_shake(run, 14.0f);
-                shockwave(run, boss_pos, boss_r * 0.6f, boss_r * 3.0f, 0.45f, Color{255, 195, 70, 220});
-                run.boss_waves.push_back(
-                    {boss_pos + Vec2{0, boss_r * 0.6f}, 170.0f, 340.0f, 45.0f * wall_damage_mult(run), g.accent, true});
+                shockwave(run, boss_pos, boss_r * 0.6f, boss_r * 3.2f, 0.45f, Color{255, 195, 70, 220});
+                float wdmg = 48.0f * wall_damage_mult(run);
+                run.boss_waves.push_back({boss_pos + Vec2{0, boss_r * 0.6f}, 175.0f, 350.0f, wdmg, g.accent, true});
+                if (e.phase2 || e.phase3) {
+                    for (float side : {-1.0f, 1.0f}) {
+                        float wx = std::clamp(boss_pos.x + side * 195.0f, 90.0f, VIRTUAL_W - 90.0f);
+                        run.boss_waves.push_back(
+                            {{wx, boss_pos.y + boss_r * 0.2f}, 145.0f, 320.0f, wdmg * 0.72f, g.accent, true});
+                    }
+                }
             } else if (kind == 3) {
-                // Sweeping Eye Beam!
-                c.game.sound.play(Sfx::Laser, 0.8f, 0.65f);
-                float start_ang = PI * 0.5f + (run.rng.chance(0.5f) ? -0.45f : 0.45f);
-                float sweep_dir = start_ang < PI * 0.5f ? 1.0f : -1.0f;
-                run.boss_beams.push_back(
-                    {boss_pos, start_ang, sweep_dir, 0.0f, 1.35f, 34.0f * wall_damage_mult(run), g.accent, true});
+                // Sweeping Eye Beam (twin scissor beams in Phase 2/3!)
+                c.game.sound.play(Sfx::Laser, 0.85f, 0.65f);
+                float bdps = 36.0f * wall_damage_mult(run);
+                if (e.phase2 || e.phase3) {
+                    run.boss_beams.push_back(
+                        {boss_pos, PI * 0.5f - 0.50f, 1.0f, 0.0f, 1.45f, bdps * 0.75f, g.accent, true});
+                    run.boss_beams.push_back(
+                        {boss_pos, PI * 0.5f + 0.50f, -1.0f, 0.0f, 1.45f, bdps * 0.75f, g.accent, true});
+                } else {
+                    float start_ang = PI * 0.5f + (run.rng.chance(0.5f) ? -0.46f : 0.46f);
+                    float sweep_dir = start_ang < PI * 0.5f ? 1.0f : -1.0f;
+                    run.boss_beams.push_back({boss_pos, start_ang, sweep_dir, 0.0f, 1.40f, bdps, g.accent, true});
+                }
+            } else if (kind == 4) {
+                // Tactical Meteor Rain Skyfall: locks lead strike onto squad lane + spreads across flanks!
+                int count = e.phase3 ? 6 : e.phase2 ? 5 : 3;
+                float mdmg = 46.0f * wall_damage_mult(run);
+                for (int k = 0; k < count; ++k) {
+                    float mx = (k == 0) ? run.squad_x + run.rng.uniform(-35.0f, 35.0f)
+                                        : 70.0f +
+                                              (VIRTUAL_W - 140.0f) * (static_cast<float>(k) + 0.35f) /
+                                                  static_cast<float>(count) +
+                                              run.rng.uniform(-42.0f, 42.0f);
+                    float my = (k % 2 == 0) ? WALL_TOP - 12.0f : run.rng.uniform(WALL_TOP - 140.0f, WALL_TOP - 16.0f);
+                    run.boss_meteors.push_back({{std::clamp(mx, 55.0f, VIRTUAL_W - 55.0f), my},
+                                                -0.14f * static_cast<float>(k),
+                                                1.15f,
+                                                76.0f,
+                                                mdmg,
+                                                g.accent,
+                                                false,
+                                                true});
+                }
+                c.game.sound.play(Sfx::BossRoar, 0.7f, 1.25f);
+            } else if (kind == 5) {
+                // EMP Disruptor Pulse!
+                int bolts = (e.phase2 || e.phase3) ? 2 : 1;
+                fire_emp_at_turret(c, boss_pos, e.phase2 ? 4.4f : 3.6f, Color{95, 235, 255, 255}, bolts);
+                shockwave(run, boss_pos, boss_r * 0.5f, boss_r * 3.0f, 0.38f, Color{95, 235, 255, 220});
+            } else if (kind == 6) {
+                // Cryo Frost Nova: jams 1 turret with frost + drops 3 glacial ice lances!
+                fire_emp_at_turret(c, boss_pos, 2.8f, Color{145, 240, 255, 255}, 1);
+                int lances = e.phase2 ? 4 : 3;
+                float ldmg = 38.0f * wall_damage_mult(run);
+                for (int k = 0; k < lances; ++k) {
+                    float mx =
+                        85.0f + (VIRTUAL_W - 170.0f) * (static_cast<float>(k) + 0.5f) / static_cast<float>(lances);
+                    run.boss_meteors.push_back({{mx, WALL_TOP - 10.0f},
+                                                -0.12f * static_cast<float>(k),
+                                                1.05f,
+                                                70.0f,
+                                                ldmg,
+                                                Color{135, 238, 255, 255},
+                                                true,
+                                                true});
+                }
+                shockwave(run, boss_pos, boss_r * 0.5f, boss_r * 3.5f, 0.42f, Color{150, 240, 255, 220});
+                c.game.sound.play(Sfx::IceBreak, 0.85f, 0.75f);
+            } else if (kind == 7) {
+                // Phase Blink Teleport to a new lane + plasma scatter!
+                shockwave(run, boss_pos, boss_r * 0.4f, boss_r * 2.2f, 0.3f, Color{215, 120, 255, 220});
+                burst(run, boss_pos, 16, Color{215, 120, 255, 255}, 240.0f, 6.0f, PStar, 0.45f);
+                float nx = e.telegraph_x;
+                e.pos.x = std::clamp(nx, boss_r + 24.0f, VIRTUAL_W - boss_r - 24.0f);
+                if (!e.at_wall) e.pos.y = std::min(WALL_TOP - boss_r - 80.0f, e.pos.y + 32.0f);
+                boss_pos = e.pos;
+                shockwave(run, boss_pos, boss_r * 0.4f, boss_r * 2.6f, 0.35f, Color{215, 120, 255, 220});
+                for (int k = -1; k <= 1; ++k) {
+                    Vec2 tgt{std::clamp(boss_pos.x + static_cast<float>(k) * 140.0f, 40.0f, VIRTUAL_W - 40.0f),
+                             WALL_TOP + 15.0f};
+                    run.acids.push_back(
+                        {boss_pos, (tgt - boss_pos).normalized() * 430.0f, 16.0f * wall_damage_mult(run)});
+                }
+                c.game.sound.play(Sfx::Zap, 0.65f, 1.35f);
             }
         }
     }
 
-    float phase_cd = e.phase2 ? 0.78f : 1.0f;
+    float phase_cd = (e.phase3 ? 0.66f : e.phase2 ? 0.78f : 1.0f) * ds.boss_cd_mult;
+
+    // Periodic thematic reinforcement wave for full bosses so the arena stays exciting.
     e.action_timer -= dt;
     if (e.action_timer <= 0.0f) {
-        e.action_timer = (e.mini_boss ? 7.0f : 5.5f) * phase_cd;
-        if (g.has(BossPower::Summoner) || g.has(BossPower::Necromancer) || !e.mini_boss) {
-            c.game.sound.play(Sfx::BossRoar, 0.7f, e.mini_boss ? 1.2f : 1.0f);
-            add_shake(run, 10.0f);
-            shockwave(run, boss_pos, boss_r, boss_r * 4.0f, 0.5f, Color{255, 80, 60, 200});
-            int n = (e.mini_boss ? 3 : 5) + (g.has(BossPower::Summoner) ? 4 : 0);
+        e.action_timer = (e.mini_boss ? 8.5f : 6.8f) * phase_cd;
+        if (!e.mini_boss) {
+            int n = 4 + (e.phase2 ? 2 : 0);
             for (int k = 0; k < n; ++k) {
-                EnemyType st = g.has(BossPower::Necromancer) && k == 0 ? EnemyType::Healer
-                               : k % 3 == 0                            ? EnemyType::Runner
-                                                                       : EnemyType::Walker;
-                SpawnEvent ev{0, st, std::clamp(boss_pos.x + run.rng.uniform(-160, 160), 30.0f, VIRTUAL_W - 30.0f)};
+                EnemyType st = (k == 0 && run.stage >= 6) ? EnemyType::Phantom
+                               : (k % 2 == 0)             ? EnemyType::Runner
+                                                          : EnemyType::Walker;
+                SpawnEvent ev{0, st, std::clamp(boss_pos.x + run.rng.uniform(-175, 175), 35.0f, VIRTUAL_W - 35.0f)};
                 Enemy& spawned = spawn_enemy(run, ev);
-                spawned.pos.y = boss_pos.y + run.rng.uniform(-30, 30);
-                if (g.has(BossPower::Necromancer)) spawned.armor = std::max(spawned.armor, 0.25f);
+                spawned.pos.y = std::max(HUD_TOP + 24.0f, boss_pos.y + run.rng.uniform(-25, 25));
             }
         }
     }
 
+    // Smart Tactical Utility-Scored Boss Brain + Phase 2/3 Combos!
+    // Evaluates live battlefield telemetry so bosses react to focus fire, turrets, shield state, and squad lanes.
     e.power_timer -= dt;
-    if (e.power_timer <= 0.0f && e.telegraph_t <= 0.0f) {
-        e.power_timer = 4.6f * phase_cd;
-        if (g.has(BossPower::Charger) && !e.at_wall && run.rng.chance(0.65f)) {
-            e.telegraph_t = 0.85f;
-            e.telegraph_kind = 1;
-            e.telegraph_x = boss_pos.x;
-            float_text(run, "INCOMING!", boss_pos + Vec2{0, -boss_r - 20}, Color{255, 110, 70, 255}, 26.0f);
-        } else if (g.has(BossPower::Shockwave) && run.rng.chance(0.65f)) {
-            e.telegraph_t = 0.8f;
+    if (e.power_timer <= 0.0f && e.telegraph_t <= 0.0f && g.power_count > 0) {
+        // Gather battlefield snapshot once per cast decision.
+        float hp_ratio = e.hp / std::max(1.0f, e.max_hp);
+        float focus_ratio = e.recent_dmg / std::max(1.0f, e.max_hp);
+        float squad_dx = std::abs(boss_pos.x - run.squad_x);
+        int unjammed_turrets = 0;
+        int high_lvl_turrets = 0;
+        for (int s = 0; s < TURRET_SLOTS; ++s) {
+            const auto& t = run.turrets[static_cast<size_t>(s)];
+            if (t.type != TurretType::None && t.jam_timer <= 0.4f) {
+                unjammed_turrets++;
+                if (t.level >= 3) high_lvl_turrets++;
+            }
+        }
+        int active_clones = 0;
+        int nearby_allies = 0;
+        int wounded_allies = 0;
+        for (const auto& o : run.enemies) {
+            if (o.dead || o.type == EnemyType::Barrel) continue;
+            if (o.is_clone)
+                active_clones++;
+            else if (o.type != EnemyType::Boss) {
+                nearby_allies++;
+                if (o.hp < o.max_hp * 0.75f && o.pos.distance_to(boss_pos) < 250.0f) wounded_allies++;
+            }
+        }
+
+        int chosen_slot = -1;
+        bool is_combo_followup = false;
+        if (e.combo_next >= 0 && e.combo_next < g.power_count && e.power_cds[e.combo_next] <= 0.0f) {
+            chosen_slot = e.combo_next;
+            is_combo_followup = true;
+        }
+        e.combo_next = -1;
+
+        if (chosen_slot < 0) {
+            float best_score = -1e9f;
+            for (int k = 0; k < g.power_count; ++k) {
+                BossPower cand = g.powers[static_cast<size_t>(k)];
+                float sc = 50.0f + run.rng.uniform(0.0f, 9.0f);
+                if (e.power_cds[k] > 0.0f) sc -= 85.0f + e.power_cds[k] * 12.0f;
+                switch (cand) {
+                case BossPower::Shielded:
+                    sc = e.shield_hp > e.max_hp * 0.14f ? -120.0f : (76.0f + focus_ratio * 260.0f);
+                    break;
+                case BossPower::ArmorPlating:
+                    sc = e.plate_timer > 0.2f ? -120.0f : (62.0f + focus_ratio * 340.0f + (e.phase2 ? 12.0f : 0.0f));
+                    break;
+                case BossPower::Healer: {
+                    bool anti_heal = e.burn_timer > 0.0f || e.corrode_timer > 0.0f;
+                    if (hp_ratio > 0.90f && wounded_allies < 2)
+                        sc = -40.0f;
+                    else
+                        sc = (1.0f - hp_ratio) * 95.0f + static_cast<float>(wounded_allies) * 14.0f -
+                             (anti_heal ? 28.0f : 0.0f);
+                    break;
+                }
+                case BossPower::EMP:
+                    sc = unjammed_turrets == 0 ? 18.0f
+                                               : 58.0f + static_cast<float>(unjammed_turrets) * 14.0f +
+                                                     static_cast<float>(high_lvl_turrets) * 12.0f;
+                    break;
+                case BossPower::FrostNova:
+                    sc = 64.0f + static_cast<float>(unjammed_turrets) * 10.0f + (e.phase2 ? 10.0f : 0.0f);
+                    break;
+                case BossPower::Teleport:
+                    sc = (squad_dx < 145.0f ? 68.0f : 34.0f) + focus_ratio * 240.0f;
+                    break;
+                case BossPower::Clone:
+                    sc = active_clones >= ((e.phase2 || e.phase3) ? 2 : 1) ? -120.0f : (66.0f + focus_ratio * 210.0f);
+                    break;
+                case BossPower::Summoner:
+                case BossPower::Necromancer:
+                case BossPower::Splitter:
+                    sc = nearby_allies < 5 ? 82.0f : nearby_allies < 12 ? 56.0f : 26.0f;
+                    break;
+                case BossPower::Vortex:
+                    sc = 66.0f + (squad_dx < 190.0f ? 14.0f : 4.0f);
+                    break;
+                case BossPower::Charger:
+                    sc = e.at_wall ? 54.0f : (62.0f + (boss_pos.y < WALL_TOP - 240.0f ? 18.0f : 0.0f));
+                    break;
+                case BossPower::Shockwave:
+                    sc = 66.0f + (boss_pos.y > WALL_TOP - 320.0f ? 18.0f : 4.0f);
+                    break;
+                case BossPower::LaserSweep:
+                    sc = 68.0f + (std::abs(boss_pos.x - VIRTUAL_W * 0.5f) < 160.0f ? 14.0f : 0.0f);
+                    break;
+                case BossPower::Meteor:
+                case BossPower::Barrage:
+                    sc = 70.0f + (e.phase2 ? 10.0f : 0.0f);
+                    break;
+                case BossPower::Enrage:
+                    sc = !e.enraged ? (hp_ratio < 0.65f ? 95.0f : 28.0f) : 64.0f;
+                    break;
+                case BossPower::Count:
+                    sc = -200.0f;
+                    break;
+                }
+                if (e.power_cds[k] > 0.0f) sc -= 80.0f;
+                if (sc > best_score) {
+                    best_score = sc;
+                    chosen_slot = k;
+                }
+            }
+        }
+        if (chosen_slot < 0) chosen_slot = e.power_cycle % g.power_count;
+        e.power_cycle++;
+        BossPower p = g.powers[static_cast<size_t>(chosen_slot)];
+        // Per-power cooldown prevents spamming the same skill back-to-back while allowing smart reactive pacing.
+        e.power_cds[chosen_slot] = (g.power_count <= 2 ? 4.2f : 6.8f) * phase_cd;
+        e.power_timer = (e.mini_boss ? 4.2f : 3.4f) * phase_cd;
+
+        // Phase 2 & Phase 3 Signature Combos: pair setup powers with a fast follow-up strike!
+        if (!is_combo_followup && (e.phase2 || e.phase3) && g.power_count >= 2) {
+            auto find_power = [&](BossPower target) {
+                for (int k = 0; k < g.power_count; ++k) {
+                    if (g.powers[static_cast<size_t>(k)] == target && e.power_cds[k] <= 0.5f) return k;
+                }
+                return -1;
+            };
+            int follow = -1;
+            if (p == BossPower::Teleport) {
+                follow = find_power(BossPower::Shockwave);
+                if (follow < 0) follow = find_power(BossPower::LaserSweep);
+                if (follow < 0) follow = find_power(BossPower::Meteor);
+            } else if (p == BossPower::Clone || p == BossPower::Vortex) {
+                follow = find_power(BossPower::Meteor);
+                if (follow < 0) follow = find_power(BossPower::LaserSweep);
+                if (follow < 0) follow = find_power(BossPower::Barrage);
+            } else if (p == BossPower::EMP || p == BossPower::FrostNova) {
+                follow = find_power(BossPower::Charger);
+                if (follow < 0) follow = find_power(BossPower::Shockwave);
+            }
+            if (follow >= 0) {
+                e.combo_next = follow;
+                e.power_timer *= 0.58f;
+            }
+        }
+        auto announce = [&](const char* label, Color col) {
+            run.boss_casting = label;
+            run.boss_casting_t = 1.5f;
+            float_text(run, label, boss_pos + Vec2{0, -boss_r - 22}, col, 26.0f, 1.0f);
+        };
+        switch (p) {
+        case BossPower::Charger:
+            if (!e.at_wall) {
+                e.telegraph_t = 0.80f;
+                e.telegraph_kind = 1;
+                e.telegraph_x = boss_pos.x;
+                announce("BULL CHARGE!", Color{255, 115, 70, 255});
+            } else {
+                // Already at wall: slam shockwave instead!
+                e.telegraph_t = 0.72f;
+                e.telegraph_kind = 2;
+                e.telegraph_x = boss_pos.x;
+                announce("WALL CRUSH!", Color{255, 185, 70, 255});
+            }
+            break;
+        case BossPower::Shockwave:
+            e.telegraph_t = 0.75f;
             e.telegraph_kind = 2;
             e.telegraph_x = boss_pos.x;
-            float_text(run, "SEISMIC SLAM!", boss_pos + Vec2{0, -boss_r - 20}, Color{255, 205, 80, 255}, 26.0f);
-        } else if (g.has(BossPower::LaserSweep) && run.rng.chance(0.65f)) {
-            e.telegraph_t = 0.85f;
+            announce(e.phase2 ? "TRIPLE SEISMIC SLAM!" : "SEISMIC SLAM!", Color{255, 205, 80, 255});
+            break;
+        case BossPower::LaserSweep:
+            e.telegraph_t = 0.82f;
             e.telegraph_kind = 3;
             e.telegraph_x = boss_pos.x;
-            float_text(run, "EYE BEAM!", boss_pos + Vec2{0, -boss_r - 20}, Color{255, 90, 175, 255}, 26.0f);
+            announce(e.phase2 ? "TWIN EYE BEAMS!" : "EYE BEAM!", Color{255, 90, 175, 255});
+            break;
+        case BossPower::Meteor:
+            e.telegraph_t = 0.62f;
+            e.telegraph_kind = 4;
+            e.telegraph_x = boss_pos.x;
+            announce("METEOR RAIN!", Color{255, 115, 55, 255});
+            break;
+        case BossPower::EMP:
+            e.telegraph_t = 0.72f;
+            e.telegraph_kind = 5;
+            e.telegraph_x = boss_pos.x;
+            announce("EMP OVERLOAD!", Color{95, 235, 255, 255});
+            break;
+        case BossPower::FrostNova:
+            e.telegraph_t = 0.72f;
+            e.telegraph_kind = 6;
+            e.telegraph_x = boss_pos.x;
+            announce("CRYO NOVA!", Color{140, 238, 255, 255});
+            break;
+        case BossPower::Teleport: {
+            e.telegraph_t = 0.55f;
+            e.telegraph_kind = 7;
+            // Smartly blink to the least-defended flank away from squad & unjammed turrets!
+            e.telegraph_x = smart_exposed_lane_x(run, boss_r + 36.0f, boss_pos.x);
+            announce("PHASE BLINK!", Color{215, 120, 255, 255});
+            break;
         }
-        if (g.has(BossPower::Barrage)) {
-            int count = e.phase2 ? 7 : 5;
+        case BossPower::ArmorPlating:
+            e.plate_timer = e.phase2 ? 4.4f : 3.6f;
+            shockwave(run, boss_pos, boss_r * 0.5f, boss_r * 2.8f, 0.4f, Color{235, 200, 105, 220});
+            c.game.sound.play(Sfx::WallHit, 0.7f, 1.35f);
+            announce("IRONCLAD PLATES!", Color{235, 205, 120, 255});
+            break;
+        case BossPower::Clone: {
+            int active_clones = 0;
+            for (const auto& o : run.enemies)
+                if (!o.dead && o.is_clone) active_clones++;
+            int want = (e.phase2 || e.phase3) ? 2 : 1;
+            int spawn_n = std::max(0, want - active_clones);
+            if (spawn_n > 0) {
+                for (int k = 0; k < spawn_n; ++k) {
+                    Enemy cl = e;
+                    cl.is_clone = true;
+                    cl.entering = false;
+                    cl.phase_invuln = 0.0f;
+                    cl.telegraph_t = 0.0f;
+                    cl.telegraph_kind = 0;
+                    cl.shield_hp = cl.shield_max = 0.0f;
+                    cl.hp = cl.max_hp = e.max_hp * 0.14f;
+                    cl.decoy_life = 8.5f;
+                    cl.power_timer = 1.6f;
+                    float lane_x =
+                        k == 0 ? (boss_pos.x < VIRTUAL_W * 0.5f ? VIRTUAL_W - 150.0f : 150.0f) : VIRTUAL_W * 0.5f;
+                    cl.pos = {std::clamp(lane_x, boss_r + 16.0f, VIRTUAL_W - boss_r - 16.0f), boss_pos.y};
+                    run.new_enemies.push_back(cl);
+                    shockwave(run, cl.pos, boss_r * 0.3f, boss_r * 2.0f, 0.35f, Color{225, 130, 255, 210});
+                }
+                c.game.sound.play(Sfx::Zap, 0.7f, 0.9f);
+                announce("MIRAGE CLONES!", Color{230, 145, 255, 255});
+            }
+            break;
+        }
+        case BossPower::Barrage: {
+            int count = e.phase3 ? 9 : e.phase2 ? 7 : 5;
             for (int k = 0; k < count; ++k) {
                 Vec2 target{60.0f + static_cast<float>(k) * (VIRTUAL_W - 120.0f) / static_cast<float>(count - 1) +
-                                run.rng.uniform(-25, 25),
+                                run.rng.uniform(-22, 22),
                             WALL_TOP + 20};
-                Vec2 v = (target - boss_pos).normalized() * 420.0f;
-                run.acids.push_back({boss_pos, v, 15.0f * wall_damage_mult(run)});
+                Vec2 v = (target - boss_pos).normalized() * 435.0f;
+                run.acids.push_back({boss_pos, v, 16.0f * wall_damage_mult(run)});
             }
-            c.game.sound.play(Sfx::Cannon, 0.5f, 0.7f);
+            c.game.sound.play(Sfx::Cannon, 0.55f, 0.7f);
+            announce("VENOM BARRAGE!", Color{185, 245, 90, 255});
+            break;
         }
-        if (g.has(BossPower::Vortex)) {
-            Vec2 vp{std::clamp(run.squad_x + run.rng.uniform(-80, 80), 110.0f, VIRTUAL_W - 110.0f),
-                    std::min(WALL_TOP - 170.0f, boss_pos.y + 150.0f)};
-            run.zones.push_back({ZoneKind::Vortex, vp, 64.0f, 3.2f, 3.2f, 0.0f, run.rng.uniform(0, 100), true});
-            float_text(run, "VOID VORTEX!", vp + Vec2{0, -40}, Color{190, 110, 255, 255}, 24.0f);
+        case BossPower::Vortex: {
+            int vn = (e.phase2 || e.phase3) ? 2 : 1;
+            for (int k = 0; k < vn; ++k) {
+                float off = vn == 1 ? run.rng.uniform(-70, 70) : (k == 0 ? -135.0f : 135.0f);
+                Vec2 vp{std::clamp(run.squad_x + off, 110.0f, VIRTUAL_W - 110.0f),
+                        std::min(WALL_TOP - 165.0f, boss_pos.y + 160.0f)};
+                run.zones.push_back({ZoneKind::Vortex, vp, 68.0f, 3.6f, 3.6f, 0.0f, run.rng.uniform(0, 100), true});
+            }
+            c.game.sound.play(Sfx::Zap, 0.55f, 0.65f);
+            announce("VOID VORTEX!", Color{190, 110, 255, 255});
+            break;
         }
-        if (g.has(BossPower::Shielded) && e.shield_hp <= 0.0f) {
-            e.shield_hp = e.shield_max = e.max_hp * 0.18f;
-            float_text(run, "SHIELD UP", boss_pos + Vec2{0, -boss_r - 20}, Color{170, 200, 255, 255}, 28.0f);
+        case BossPower::Shielded:
+            if (e.shield_hp < e.max_hp * 0.14f) {
+                e.shield_hp = e.shield_max = e.max_hp * (e.phase2 ? 0.24f : 0.20f);
+                shockwave(run, boss_pos, boss_r * 0.5f, boss_r * 2.5f, 0.38f, Color{120, 210, 255, 220});
+                c.game.sound.play(Sfx::Build, 0.65f, 1.3f);
+                announce("AEGIS BARRIER!", Color{135, 220, 255, 255});
+            }
+            break;
+        case BossPower::Summoner: {
+            c.game.sound.play(Sfx::BossRoar, 0.7f, 1.15f);
+            shockwave(run, boss_pos, boss_r, boss_r * 3.8f, 0.45f, Color{190, 120, 255, 210});
+            int n = (e.mini_boss ? 4 : 6) + (e.phase2 ? 2 : 0);
+            for (int k = 0; k < n; ++k) {
+                EnemyType st = k % 3 == 0 ? EnemyType::Flyer : k % 3 == 1 ? EnemyType::Runner : EnemyType::Berserker;
+                SpawnEvent ev{0, st, std::clamp(boss_pos.x + run.rng.uniform(-170, 170), 35.0f, VIRTUAL_W - 35.0f)};
+                Enemy& spawned = spawn_enemy(run, ev);
+                spawned.pos.y = boss_pos.y + run.rng.uniform(-20, 35);
+            }
+            announce("SUMMON HORDE!", Color{190, 120, 255, 255});
+            break;
+        }
+        case BossPower::Necromancer: {
+            c.game.sound.play(Sfx::BossRoar, 0.7f, 0.9f);
+            shockwave(run, boss_pos, boss_r, boss_r * 4.0f, 0.5f, Color{110, 240, 195, 210});
+            int n = (e.mini_boss ? 4 : 6) + (e.phase2 ? 2 : 0);
+            for (int k = 0; k < n; ++k) {
+                EnemyType st = k == 0 ? EnemyType::Healer : k % 2 == 0 ? EnemyType::Shielder : EnemyType::Runner;
+                SpawnEvent ev{0, st, std::clamp(boss_pos.x + run.rng.uniform(-180, 180), 35.0f, VIRTUAL_W - 35.0f)};
+                Enemy& spawned = spawn_enemy(run, ev);
+                spawned.pos.y = boss_pos.y + run.rng.uniform(-25, 30);
+                spawned.armor = std::max(spawned.armor, 0.25f);
+            }
+            announce("RISE OF THE DEAD!", Color{115, 245, 200, 255});
+            break;
+        }
+        case BossPower::Healer: {
+            // Channels healing wave to allies + self-mend (heavily reduced if burning or corroded!).
+            float heal_scale = (e.burn_timer > 0.0f || e.corrode_timer > 0.0f) ? 0.25f : 1.0f;
+            float self_heal = e.max_hp * (e.phase2 ? 0.055f : 0.04f) * heal_scale;
+            e.hp = std::min(e.max_hp, e.hp + self_heal);
+            shockwave(run, boss_pos, boss_r * 0.5f, 240.0f, 0.45f, Color{100, 245, 145, 210});
+            g_grid.query(boss_pos, 240.0f, [&](int j) {
+                auto& o = run.enemies[static_cast<size_t>(j)];
+                if (!o.dead && j != idx && o.pos.distance_to(boss_pos) < 240.0f) {
+                    o.hp = std::min(o.max_hp, o.hp + o.max_hp * 0.22f);
+                }
+            });
+            announce(heal_scale < 0.5f ? "MEND (SEARED!)" : "REGENERATION PULSE!", Color{105, 245, 150, 255});
+            break;
+        }
+        case BossPower::Splitter: {
+            int n = e.phase2 ? 3 : 2;
+            for (int k = 0; k < n; ++k) {
+                SpawnEvent ev{0, EnemyType::Splitter,
+                              std::clamp(boss_pos.x + static_cast<float>(k - 1) * 95.0f, 45.0f, VIRTUAL_W - 45.0f)};
+                Enemy& spawned = spawn_enemy(run, ev);
+                spawned.pos.y = boss_pos.y + 30.0f;
+            }
+            shockwave(run, boss_pos, boss_r * 0.5f, boss_r * 2.5f, 0.35f, Color{245, 165, 70, 210});
+            announce("BROOD SPLIT!", Color{245, 165, 70, 255});
+            break;
+        }
+        case BossPower::Enrage:
+            if (!e.enraged) {
+                e.enraged = true;
+                c.game.sound.play(Sfx::BossRoar, 1.0f, 0.8f);
+                add_shake(run, 16.0f);
+                run.banner = {"ENRAGED!", g.name, Color{255, 60, 40, 255}, 1.6f, 1.6f};
+            } else {
+                // Already enraged: unleash a furious seismic stomp!
+                e.telegraph_t = 0.65f;
+                e.telegraph_kind = 2;
+                e.telegraph_x = boss_pos.x;
+                announce("FURY STOMP!", Color{255, 75, 50, 255});
+            }
+            break;
+        case BossPower::Count:
+            break;
         }
     }
+
     if (e.dash > 0.0f && run.rng.chance(dt * 30.0f)) {
         particle(run, boss_pos + Vec2{run.rng.uniform(-boss_r, boss_r), boss_r * 0.8f}, {0, -40}, 0.6f, 14.0f, 34.0f,
                  Color{150, 130, 110, 150}, PSmoke, 1.5f);
@@ -1536,7 +2388,7 @@ void update_boss(Ctx& c, int idx, float dt) {
                               Color{120, 255, 140, 255}, PGlow, 1.0f);
         }
     }
-    if (g.has(BossPower::Enrage) && !e.enraged && e.hp < e.max_hp * 0.4f) {
+    if (g.has(BossPower::Enrage) && !e.enraged && e.hp < e.max_hp * 0.45f) {
         e.enraged = true;
         c.game.sound.play(Sfx::BossRoar, 1.0f, 0.8f);
         add_shake(run, 18.0f);
@@ -1581,6 +2433,51 @@ void update_boss_hazards(Ctx& c, float dt) {
         if (b.t >= b.duration) b.alive = false;
     }
     std::erase_if(run.boss_beams, [](const BossBeam& b) { return !b.alive; });
+
+    // Boss Meteor / Ice Lance skyfall strikes!
+    for (auto& m : run.boss_meteors) {
+        if (!m.alive) continue;
+        m.t += dt;
+        if (m.t >= m.duration) {
+            m.alive = false;
+            explosion_fx(run, m.target, m.radius, m.color);
+            add_shake(run, 11.0f);
+            c.game.sound.play(m.frost ? Sfx::IceBreak : Sfx::Explosion, 0.75f, 0.85f);
+            if (m.target.y >= WALL_TOP - m.radius * 1.15f) {
+                damage_wall(c, m.damage, {m.target.x, WALL_TOP});
+            }
+        }
+    }
+    std::erase_if(run.boss_meteors, [](const BossMeteor& m) { return !m.alive; });
+
+    // Traveling EMP Disruptor Bolts aimed at wall turrets!
+    for (auto& eb : run.emp_bolts) {
+        if (!eb.alive) continue;
+        Vec2 d = eb.target - eb.pos;
+        float dist = d.length();
+        if (dist <= eb.speed * dt + 10.0f) {
+            eb.alive = false;
+            if (eb.slot >= 0 && eb.slot < TURRET_SLOTS) {
+                auto& t = run.turrets[static_cast<size_t>(eb.slot)];
+                if (t.type != TurretType::None) {
+                    t.jam_timer = std::max(t.jam_timer, eb.jam_duration);
+                    float_text(run, "JAMMED!", eb.target + Vec2{0, -40}, eb.color, 22.0f, 0.9f);
+                } else {
+                    damage_wall(c, 16.0f * wall_damage_mult(run), eb.target);
+                }
+            }
+            shockwave(run, eb.target, 12.0f, 65.0f, 0.28f, eb.color);
+            burst(run, eb.target, 10, eb.color, 180.0f, 4.0f, PStar, 0.35f);
+            c.game.sound.play(Sfx::Zap, 0.55f, 1.3f);
+        } else {
+            eb.pos += d * (eb.speed * dt / dist);
+            if (run.rng.chance(dt * 26.0f)) {
+                additive_particle(run, eb.pos, {run.rng.uniform(-30, 30), run.rng.uniform(-30, 30)}, 0.18f, 6.0f, 1.5f,
+                                  eb.color, PGlow, 2.0f);
+            }
+        }
+    }
+    std::erase_if(run.emp_bolts, [](const EmpBolt& eb) { return !eb.alive; });
 }
 
 void update_enemies(Ctx& c, float dt) {
@@ -1606,6 +2503,17 @@ void update_enemies(Ctx& c, float dt) {
         e.anim += dt;
         e.flash = std::max(0.0f, e.flash - dt);
         e.shield_flash = std::max(0.0f, e.shield_flash - dt);
+        e.phase_invuln = std::max(0.0f, e.phase_invuln - dt);
+        e.freeze_immune = std::max(0.0f, e.freeze_immune - dt);
+        e.plate_timer = std::max(0.0f, e.plate_timer - dt);
+        e.phase_ghost_t = std::max(0.0f, e.phase_ghost_t - dt);
+        e.soul_shield_t = std::max(0.0f, e.soul_shield_t - dt);
+        e.rift_cd = std::max(0.0f, e.rift_cd - dt);
+        e.recent_dmg *= std::exp(-1.25f * dt);
+        if (e.entering && e.type == EnemyType::Boss) {
+            update_boss(c, i, dt);
+            continue;
+        }
         if (e.slow_timer > 0.0f) {
             e.slow_timer -= dt;
             if (e.slow_timer <= 0.0f) e.slow_factor = 1.0f;
@@ -1613,8 +2521,26 @@ void update_enemies(Ctx& c, float dt) {
         if (e.corrode_timer > 0.0f) e.corrode_timer -= dt;
         if (e.burn_timer > 0.0f) {
             e.burn_timer -= dt;
-            e.hp -= e.burn_dps * dt;
-            run.tally.damage_dealt += e.burn_dps * dt;
+            float b_dmg = e.burn_dps * dt;
+            if (e.type == EnemyType::Boss && !e.is_clone) b_dmg = std::min(b_dmg, e.max_hp * 0.015f * dt);
+            if (e.phase_invuln <= 0.0f) {
+                if (e.type == EnemyType::Boss && !e.mini_boss && !e.is_clone) {
+                    if (!e.phase2 && e.hp - b_dmg <= e.max_hp * 0.5f) {
+                        e.hp = e.max_hp * 0.5f;
+                        trigger_boss_phase(c, e, false);
+                        continue;
+                    }
+                    bool has_p3 = run.stage == 10 || run.stage == 15 || run.stage == 20 ||
+                                  run.difficulty == DifficultyMode::Nightmare;
+                    if (has_p3 && e.phase2 && !e.phase3 && e.hp - b_dmg <= e.max_hp * 0.25f) {
+                        e.hp = e.max_hp * 0.25f;
+                        trigger_boss_phase(c, e, true);
+                        continue;
+                    }
+                }
+                e.hp -= b_dmg;
+                run.tally.damage_dealt += b_dmg;
+            }
             if (run.rng.chance(dt * 10.0f)) {
                 particle(run, e.pos + Vec2{run.rng.uniform(-e.radius, e.radius) * 0.6f, -e.radius * 0.3f}, {0, -60},
                          0.45f, e.radius * 0.5f, 2.0f, Color{255, 150, 50, 230}, PFire, 1.0f);
@@ -1637,33 +2563,76 @@ void update_enemies(Ctx& c, float dt) {
             continue;
         }
 
-        // Burrower periodically dives underground to dodge gunfire while advancing quickly.
+        // Smart Burrower AI: reactively dives underground under burst fire & flanks away from squad!
         if (e.type == EnemyType::Burrower && !e.at_wall && e.pos.y > HUD_TOP + 60.0f && e.pos.y < WALL_TOP - 150.0f) {
             e.burrow_timer -= dt;
-            if (e.burrow_timer <= 0.0f) {
+            bool reactive_dive = !e.burrowed && e.recent_dmg > e.max_hp * 0.16f && e.burrow_timer < 1.8f;
+            if (e.burrow_timer <= 0.0f || reactive_dive) {
                 e.burrowed = !e.burrowed;
-                e.burrow_timer = e.burrowed ? 1.45f : 3.2f;
+                e.burrow_timer = e.burrowed ? 1.55f : 3.2f;
+                if (e.burrowed) e.ai_target_x = smart_exposed_lane_x(run, 42.0f, e.pos.x);
                 burst(run, e.pos, 8, Color{140, 110, 74, 255}, 150.0f, 5.0f, PDisc, 0.45f);
             }
-            if (e.burrowed && run.rng.chance(dt * 18.0f)) {
-                particle(run, e.pos, {run.rng.uniform(-30, 30), -20}, 0.35f, 6.0f, 12.0f, Color{110, 88, 60, 160},
-                         PSmoke, 2.0f);
+            if (e.burrowed) {
+                float dx = e.ai_target_x - e.pos.x;
+                if (std::abs(dx) > 10.0f) {
+                    e.pos.x = std::clamp(e.pos.x + std::clamp(dx, -72.0f * dt, 72.0f * dt), 32.0f, VIRTUAL_W - 32.0f);
+                }
+                if (run.rng.chance(dt * 18.0f)) {
+                    particle(run, e.pos, {run.rng.uniform(-30, 30), -20}, 0.35f, 6.0f, 12.0f, Color{110, 88, 60, 160},
+                             PSmoke, 2.0f);
+                }
             }
         } else if (e.burrowed) {
             e.burrowed = false;
         }
 
+        // Smart Phantom AI: reactively phase-blinks OUT of incoming focus fire onto the most exposed flank!
+        if (e.type == EnemyType::Phantom && !e.at_wall && e.pos.y > HUD_TOP + 55.0f && e.pos.y < WALL_TOP - 115.0f) {
+            e.phase_blink_t -= dt;
+            bool danger_blink = e.recent_dmg > e.max_hp * 0.14f && e.phase_blink_t < 1.35f;
+            if (e.phase_blink_t <= 0.0f || danger_blink) {
+                e.phase_blink_t = run.rng.uniform(2.7f, 3.6f);
+                e.phase_ghost_t = 0.44f;
+                burst(run, e.pos, 7, Color{175, 115, 255, 255}, 160.0f, 4.5f, PStar, 0.35f);
+                float exposed = smart_exposed_lane_x(run, 44.0f, e.pos.x);
+                float step = std::clamp(exposed - e.pos.x, -135.0f, 135.0f);
+                if (std::abs(step) < 42.0f) step = (e.pos.x < run.squad_x ? -1.0f : 1.0f) * 80.0f;
+                e.pos.x = std::clamp(e.pos.x + step, 36.0f, VIRTUAL_W - 36.0f);
+                e.pos.y = std::min(WALL_TOP - 90.0f, e.pos.y + 52.0f);
+                shockwave(run, e.pos, 8.0f, 36.0f, 0.22f, Color{190, 130, 255, 200});
+            }
+        }
+
         // Berserker grows faster and deadlier as its health drops.
         float berserk_k = e.type == EnemyType::Berserker ? std::clamp(1.0f - e.hp / e.max_hp, 0.0f, 1.0f) : 0.0f;
+        float exploder_rush = (e.type == EnemyType::Exploder && e.pos.y > WALL_TOP - 230.0f) ? 1.18f : 1.0f;
         float speed = e.speed * (e.slow_timer > 0.0f ? e.slow_factor : 1.0f) * (e.dash > 0.0f ? 6.0f : 1.0f) *
-                      (e.enraged ? 1.5f : 1.0f) * (e.warlord_buff > 0.0f ? 1.25f : 1.0f) * (e.burrowed ? 1.65f : 1.0f) *
-                      (1.0f + berserk_k * 0.95f);
+                      (e.enraged ? 1.45f : 1.0f) * (e.warlord_buff > 0.0f ? 1.25f : 1.0f) *
+                      (e.burrowed ? 1.65f : 1.0f) * (1.0f + berserk_k * 0.95f) * exploder_rush;
         e.pos.y -= e.knock * dt * 6.0f;
         e.knock *= std::exp(-10.0f * dt);
         float stop_line = run.collapse_t > 0.5f ? VIRTUAL_H + 200.0f : WALL_TOP - e.radius * 0.55f;
         e.hurt = std::max(0.0f, e.hurt - dt * 5.0f);
 
+        // Tactical lateral kiting helper for backline casters (Spitter, Disruptor, Necromancer).
+        auto kite_caster = [&](float spd) {
+            e.ai_rethink_t -= dt;
+            if (e.ai_rethink_t <= 0.0f) {
+                e.ai_rethink_t = 0.7f;
+                if (e.recent_dmg > e.max_hp * 0.06f || std::abs(e.pos.x - run.squad_x) < 120.0f) {
+                    e.ai_target_x = smart_exposed_lane_x(run, 48.0f, e.pos.x);
+                }
+            }
+            float dx = e.ai_target_x - e.pos.x;
+            float eff_spd = spd * (e.slow_timer > 0.0f ? e.slow_factor : 1.0f);
+            if (std::abs(dx) > 8.0f) {
+                e.pos.x = std::clamp(e.pos.x + std::clamp(dx, -eff_spd * dt, eff_spd * dt), 34.0f, VIRTUAL_W - 34.0f);
+            }
+        };
+
         if (e.type == EnemyType::Spitter && e.pos.y >= e.stop_y) {
+            kite_caster(34.0f);
             e.action_timer -= dt;
             if (e.action_timer <= 0.0f) {
                 e.action_timer = 2.6f;
@@ -1671,32 +2640,171 @@ void update_enemies(Ctx& c, float dt) {
                 Vec2 v = (target - e.pos).normalized() * 360.0f;
                 run.acids.push_back({e.pos + Vec2{0, e.radius * 0.5f}, v, 22.0f * wall_damage_mult(run)});
             }
+        } else if (e.type == EnemyType::Disruptor && e.pos.y >= e.stop_y) {
+            // EMP Saboteur kites out of direct squad fire and jams highest-priority active turrets!
+            kite_caster(42.0f);
+            e.action_timer -= dt;
+            if (e.action_timer <= 0.0f) {
+                e.action_timer = 4.4f;
+                fire_emp_at_turret(c, e.pos + Vec2{0, e.radius * 0.4f}, 3.4f, Color{90, 235, 255, 255}, 1);
+            }
+        } else if (e.type == EnemyType::Necromancer && e.pos.y >= e.stop_y) {
+            // Bone Acolyte kites away from squad focus fire and raises skeleton bodyguards between itself & squad!
+            kite_caster(36.0f);
+            e.action_timer -= dt;
+            if (e.action_timer <= 0.0f) {
+                e.action_timer = 4.6f;
+                shockwave(run, e.pos, e.radius * 0.5f, 110.0f, 0.35f, Color{115, 245, 195, 190});
+                float guard_bias = std::clamp((run.squad_x - e.pos.x) * 0.25f, -34.0f, 34.0f);
+                for (int k = 0; k < 2; ++k) {
+                    Enemy skel;
+                    skel.type = EnemyType::Runner;
+                    skel.pos = {std::clamp(e.pos.x + guard_bias + (k == 0 ? -28.0f : 28.0f), 32.0f, VIRTUAL_W - 32.0f),
+                                e.pos.y + 30.0f};
+                    skel.hp = skel.max_hp = e.max_hp * 0.24f;
+                    skel.speed =
+                        base_stats(EnemyType::Runner).speed * 0.92f * difficulty_spec(run.difficulty).speed_mult;
+                    skel.radius = 14.0f;
+                    skel.armor = 0.20f;
+                    skel.wall_dps = 2.5f * wall_damage_mult(run);
+                    skel.xp = 0;
+                    skel.coins = 0;
+                    skel.wobble_seed = run.rng.uniform(0, 100);
+                    run.new_enemies.push_back(skel);
+                    burst(run, skel.pos, 5, Color{115, 245, 195, 255}, 140.0f, 4.0f, PStar, 0.3f);
+                }
+            }
         } else if (e.type == EnemyType::Healer && e.pos.y >= e.stop_y) {
+            // Smart Healer AI: actively shadows highest-priority wounded allies (Boss > Juggernaut > Brute > Warlord)!
+            e.ai_rethink_t -= dt;
+            if (e.ai_rethink_t <= 0.0f) {
+                e.ai_rethink_t = 0.55f;
+                float best_prio = -1.0f;
+                float want_x = e.pos.x;
+                g_grid.query(e.pos, 320.0f, [&](int j) {
+                    const auto& o = run.enemies[static_cast<size_t>(j)];
+                    if (o.dead || j == i || o.type == EnemyType::Barrel || o.is_clone) return;
+                    float missing = 1.0f - (o.hp / std::max(1.0f, o.max_hp));
+                    float role = o.type == EnemyType::Boss         ? 5.0f
+                                 : o.type == EnemyType::Juggernaut ? 3.2f
+                                 : o.type == EnemyType::Brute      ? 2.5f
+                                 : o.type == EnemyType::Warlord    ? 2.4f
+                                                                   : 1.0f;
+                    float prio = role * (0.25f + missing * 2.5f);
+                    if (prio > best_prio) {
+                        best_prio = prio;
+                        want_x = o.pos.x;
+                    }
+                });
+                e.ai_target_x = want_x;
+            }
+            float hdx = e.ai_target_x - e.pos.x;
+            if (std::abs(hdx) > 14.0f) {
+                float hspd = 46.0f * (e.slow_timer > 0.0f ? e.slow_factor : 1.0f);
+                e.pos.x = std::clamp(e.pos.x + std::clamp(hdx, -hspd * dt, hspd * dt), 34.0f, VIRTUAL_W - 34.0f);
+            }
             e.action_timer -= dt;
             if (e.action_timer <= 0.0f) {
                 e.action_timer = 2.8f;
-                int healed = 0;
-                g_grid.query(e.pos, 190.0f, [&](int j) {
-                    auto& o = run.enemies[static_cast<size_t>(j)];
+                struct HealCand {
+                    int idx;
+                    float prio;
+                };
+                std::vector<HealCand> targets;
+                g_grid.query(e.pos, 205.0f, [&](int j) {
+                    const auto& o = run.enemies[static_cast<size_t>(j)];
                     if (o.dead || j == i || o.type == EnemyType::Barrel || o.hp >= o.max_hp) return;
-                    if (o.pos.distance_to(e.pos) < 190.0f && healed < 5) {
-                        o.hp = std::min(o.max_hp, o.hp + o.max_hp * 0.14f);
-                        healed++;
-                        Bolt hb;
-                        hb.points = {e.pos, o.pos};
-                        hb.color = Color{90, 255, 155, 255};
-                        hb.width = 4.0f;
-                        hb.life = hb.max_life = 0.28f;
-                        run.bolts.push_back(std::move(hb));
+                    if (o.pos.distance_to(e.pos) < 205.0f) {
+                        float missing = 1.0f - (o.hp / std::max(1.0f, o.max_hp));
+                        float role = o.type == EnemyType::Boss         ? 4.0f
+                                     : o.type == EnemyType::Juggernaut ? 2.8f
+                                     : o.type == EnemyType::Brute      ? 2.2f
+                                                                       : 1.0f;
+                        targets.push_back({j, role * (0.3f + missing * 2.0f)});
                     }
                 });
-                if (healed > 0) shockwave(run, e.pos, e.radius * 0.5f, 180.0f, 0.35f, Color{90, 255, 150, 140});
+                std::sort(targets.begin(), targets.end(),
+                          [](const HealCand& a, const HealCand& b) { return a.prio > b.prio; });
+                int healed = 0;
+                for (const auto& tc : targets) {
+                    if (healed >= 5) break;
+                    auto& o = run.enemies[static_cast<size_t>(tc.idx)];
+                    float pct = o.type == EnemyType::Boss ? 0.035f : 0.14f;
+                    o.hp = std::min(o.max_hp, o.hp + o.max_hp * pct);
+                    healed++;
+                    Bolt hb;
+                    hb.points = {e.pos, o.pos};
+                    hb.color = Color{90, 255, 155, 255};
+                    hb.width = 4.0f;
+                    hb.life = hb.max_life = 0.28f;
+                    run.bolts.push_back(std::move(hb));
+                }
+                if (healed > 0) shockwave(run, e.pos, e.radius * 0.5f, 185.0f, 0.35f, Color{90, 255, 150, 140});
             }
         } else if (!e.at_wall) {
             e.pos.y += speed * dt;
-            float sway = e.type == EnemyType::Flyer ? 90.0f : 14.0f;
+            float sway = e.type == EnemyType::Flyer ? 75.0f : 14.0f;
             float freq = e.type == EnemyType::Flyer ? 3.1f : 1.7f;
             e.pos.x += std::sin(run.time * freq + e.wobble_seed) * sway * dt;
+
+            // Tactical Role-Based Lateral Steering for advancing units!
+            if (e.type == EnemyType::Shielder || e.type == EnemyType::Juggernaut) {
+                // Vanguard Cover AI: align in front of nearby high-value casters OR intercept player's squad lane!
+                e.ai_rethink_t -= dt;
+                if (e.ai_rethink_t <= 0.0f) {
+                    e.ai_rethink_t = 0.6f;
+                    float guard_x = run.squad_x;
+                    float best_d = 195.0f;
+                    g_grid.query(e.pos, 195.0f, [&](int j) {
+                        const auto& o = run.enemies[static_cast<size_t>(j)];
+                        if (o.dead || j == i) return;
+                        bool vip = o.type == EnemyType::Boss || o.type == EnemyType::Healer ||
+                                   o.type == EnemyType::Necromancer || o.type == EnemyType::Disruptor ||
+                                   o.type == EnemyType::Spitter || o.type == EnemyType::Warlord;
+                        if (vip && o.pos.y < e.pos.y + 15.0f) {
+                            float d = o.pos.distance_to(e.pos);
+                            if (d < best_d) {
+                                best_d = d;
+                                guard_x = o.pos.x;
+                            }
+                        }
+                    });
+                    e.ai_target_x = guard_x;
+                }
+                float dx = e.ai_target_x - e.pos.x;
+                float steer =
+                    (e.type == EnemyType::Shielder ? 34.0f : 24.0f) * (e.slow_timer > 0.0f ? e.slow_factor : 1.0f);
+                if (std::abs(dx) > 12.0f) e.pos.x += std::clamp(dx, -steer * dt, steer * dt);
+            } else if (e.type == EnemyType::Exploder || e.type == EnemyType::Flyer) {
+                // Flankers actively steer away from the squad's main firing lane toward exposed wall segments!
+                e.ai_rethink_t -= dt;
+                if (e.ai_rethink_t <= 0.0f) {
+                    e.ai_rethink_t = 0.65f;
+                    e.ai_target_x = smart_exposed_lane_x(run, 44.0f, e.pos.x);
+                }
+                float dx = e.ai_target_x - e.pos.x;
+                float steer =
+                    (e.type == EnemyType::Flyer ? 56.0f : 38.0f) * (e.slow_timer > 0.0f ? e.slow_factor : 1.0f);
+                if (std::abs(dx) > 14.0f) e.pos.x += std::clamp(dx, -steer * dt, steer * dt);
+            } else if (e.type == EnemyType::Warlord) {
+                // Warlord rallies toward the densest cluster of nearby allies to maximize aura coverage!
+                e.ai_rethink_t -= dt;
+                if (e.ai_rethink_t <= 0.0f) {
+                    e.ai_rethink_t = 0.65f;
+                    float sum_x = 0.0f;
+                    int cnt = 0;
+                    g_grid.query(e.pos, 230.0f, [&](int j) {
+                        const auto& o = run.enemies[static_cast<size_t>(j)];
+                        if (!o.dead && j != i && o.type != EnemyType::Barrel) {
+                            sum_x += o.pos.x;
+                            cnt++;
+                        }
+                    });
+                    if (cnt >= 2) e.ai_target_x = sum_x / static_cast<float>(cnt);
+                }
+                float dx = e.ai_target_x - e.pos.x;
+                if (std::abs(dx) > 14.0f) e.pos.x += std::clamp(dx, -28.0f * dt, 28.0f * dt);
+            }
             // Sandstorm wind pushes lightweight enemies laterally.
             if (run.wind_force != 0.0f && e.knock_resist < 0.5f && e.type != EnemyType::Barrel) {
                 e.pos.x += run.wind_force * (1.0f - e.knock_resist) * dt;
@@ -1709,6 +2817,15 @@ void update_enemies(Ctx& c, float dt) {
                 e.pos.y = stop_line;
                 e.at_wall = true;
                 e.burrowed = false;
+                if (e.type == EnemyType::Boss && e.dash > 0.0f) {
+                    // Boss Charge impact slams the wall heavily!
+                    e.dash = 0.0f;
+                    float slam = std::min(140.0f * wall_damage_mult(run), run.stats.wall_max * 0.14f);
+                    damage_wall(c, slam, {e.pos.x, WALL_TOP});
+                    add_shake(run, 18.0f);
+                    shockwave(run, {e.pos.x, WALL_TOP}, 20.0f, 160.0f, 0.4f, Color{255, 115, 65, 225});
+                    c.game.sound.play(Sfx::BigExplosion, 0.8f, 0.8f);
+                }
                 if (e.type == EnemyType::Barrel) {
                     kill_enemy(c, i);
                     continue;
@@ -1729,18 +2846,15 @@ void update_enemies(Ctx& c, float dt) {
             wall_sound += dps * dt;
             // Fortified wall spikes reflect thorns damage back at melee attackers!
             int wt = wall_tier(run);
-            if (wt > 0 && e.type != EnemyType::Barrel) {
+            if (wt > 0 && e.type != EnemyType::Barrel && e.phase_invuln <= 0.0f) {
                 float thorns = std::max(6.0f, run.stats.damage * (0.95f * static_cast<float>(wt))) * dt;
-                e.hp -= thorns;
-                run.tally.damage_dealt += thorns;
+                if (e.type == EnemyType::Boss && !e.is_clone) thorns = std::min(thorns, e.max_hp * 0.008f * dt);
+                damage_enemy(c, i, thorns, false, false, 0.0f, false);
                 if (run.rng.chance(dt * 4.0f)) {
                     particle(run, {e.pos.x, WALL_TOP - 8}, {run.rng.uniform(-45, 45), -60}, 0.22f, 4.0f, 1.0f,
                              wt >= 2 ? Color{140, 230, 255, 220} : Color{255, 210, 120, 220}, PGlow, 2.0f);
                 }
-                if (e.hp <= 0.0f) {
-                    kill_enemy(c, i);
-                    continue;
-                }
+                if (e.dead) continue;
             }
         }
 
@@ -2026,10 +3140,13 @@ int pick_front_enemy(const Run& run, Vec2 from, float range) {
     float r2 = range * range;
     for (int i = 0; i < static_cast<int>(run.enemies.size()); ++i) {
         const auto& e = run.enemies[static_cast<size_t>(i)];
-        if (e.dead || e.burrowed || e.pos.y < HUD_TOP) continue;
+        if (e.dead || e.burrowed || e.entering || e.phase_ghost_t > 0.0f || e.pos.y < HUD_TOP) continue;
         if ((e.pos - from).length_sq() > r2) continue;
-        float score = e.pos.y + (e.type == EnemyType::Boss ? 220.0f : 0.0f) + (e.elite ? 90.0f : 0.0f) +
-                      (e.type == EnemyType::Healer || e.type == EnemyType::Warlord ? 70.0f : 0.0f);
+        float score = e.pos.y + (e.type == EnemyType::Boss && !e.is_clone ? 220.0f : 0.0f) + (e.elite ? 90.0f : 0.0f) +
+                      (e.type == EnemyType::Healer || e.type == EnemyType::Warlord || e.type == EnemyType::Disruptor ||
+                               e.type == EnemyType::Necromancer
+                           ? 85.0f
+                           : 0.0f);
         if (score > best_y) {
             best_y = score;
             best = i;
@@ -2089,16 +3206,28 @@ void update_turrets(Ctx& c, float dt) {
         if (t.type == TurretType::None) continue;
         Vec2 pos = turret_pos(s);
         const auto& def = turret_def(t.type);
-        t.cooldown -= dt * run.stats.turret_rate_mult;
         t.recoil = std::max(0.0f, t.recoil - dt * 5.0f);
+        if (t.jam_timer > 0.0f) {
+            t.jam_timer = std::max(0.0f, t.jam_timer - dt);
+            if (run.rng.chance(dt * 12.0f)) {
+                additive_particle(run, pos + Vec2{run.rng.uniform(-18, 18), run.rng.uniform(-18, 18)},
+                                  {run.rng.uniform(-50, 50), run.rng.uniform(-60, -10)}, 0.22f, 5.0f, 1.5f,
+                                  Color{95, 235, 255, 230}, PStar, 3.0f);
+            }
+            continue;
+        }
+        t.cooldown -= dt * run.stats.turret_rate_mult;
         if (t.target >= 0 &&
             (t.target >= static_cast<int>(run.enemies.size()) || run.enemies[static_cast<size_t>(t.target)].dead ||
-             run.enemies[static_cast<size_t>(t.target)].burrowed)) {
+             run.enemies[static_cast<size_t>(t.target)].burrowed ||
+             run.enemies[static_cast<size_t>(t.target)].entering ||
+             run.enemies[static_cast<size_t>(t.target)].phase_ghost_t > 0.0f)) {
             t.target = -1;
         }
         if (t.target == -1 || t.type == TurretType::Laser || t.type == TurretType::Cannon ||
             t.type == TurretType::Frost || t.type == TurretType::Missile) {
-            t.target = pick_front_enemy(run, pos, def.range);
+            float t_range = (t.type == TurretType::Flamer && t.level >= 5) ? def.range * 1.25f : def.range;
+            t.target = pick_front_enemy(run, pos, t_range);
         }
         if (t.target == -1) continue;
         const auto& target = run.enemies[static_cast<size_t>(t.target)];
@@ -2149,14 +3278,18 @@ void update_turrets(Ctx& c, float dt) {
         }
         case TurretType::Flamer: {
             Vec2 fdir = Vec2{std::cos(t.aim), std::sin(t.aim)};
-            float cone_deg = (t.level >= 3 ? 27.0f : 20.0f) + (run.stats.aegis_wall ? 6.0f : 0.0f);
+            float cone_deg = (t.level >= 5   ? 32.0f
+                              : t.level >= 3 ? 27.0f
+                                             : 20.0f) +
+                             (run.stats.aegis_wall ? 6.0f : 0.0f);
             float cone = std::cos(cone_deg * DEG);
-            float burn_mult = t.level >= 3 ? 5.2f : 4.0f;
-            g_grid.query(pos, def.range, [&](int i) {
+            float reach = t.level >= 5 ? def.range * 1.25f : def.range;
+            float burn_mult = t.level >= 5 ? 6.5f : t.level >= 3 ? 5.2f : 4.0f;
+            g_grid.query(pos, reach, [&](int i) {
                 auto& e = run.enemies[static_cast<size_t>(i)];
                 if (e.dead || e.burrowed) return;
                 Vec2 to = e.pos - pos;
-                float rr = def.range + e.radius;
+                float rr = reach + e.radius;
                 float dsq = to.length_sq();
                 if (dsq > rr * rr || dsq < 1.0f) return;
                 if ((to * (1.0f / std::sqrt(dsq))).dot(fdir) < cone) return;
@@ -2167,18 +3300,18 @@ void update_turrets(Ctx& c, float dt) {
             for (int k = 0; k < (t.level >= 3 ? 4 : 3); ++k) {
                 float a = t.aim + run.rng.uniform(-cone_deg * 0.6f, cone_deg * 0.6f) * DEG;
                 float spd = run.rng.uniform(380, 520);
-                particle(run, muzzle, {std::cos(a) * spd, std::sin(a) * spd}, def.range / spd, 8.0f, 34.0f,
+                particle(run, muzzle, {std::cos(a) * spd, std::sin(a) * spd}, reach / spd, 8.0f, 34.0f,
                          Color{255, static_cast<unsigned char>(run.rng.range(110, 200)), 40, 220}, PFire, 0.5f);
             }
             t.flame_timer -= dt;
             if (t.flame_timer <= 0.0f) {
                 t.flame_timer = 0.22f;
                 c.game.sound.play(Sfx::Flame, 0.25f, run.rng.uniform(0.8f, 1.2f));
-                if (t.level >= 5 && run.rng.chance(0.18f) && run.zones.size() < 10) {
-                    Vec2 pool_at = muzzle + fdir * run.rng.uniform(110.0f, 220.0f);
+                if (t.level >= 5 && run.rng.chance(0.22f) && run.zones.size() < 10) {
+                    Vec2 pool_at = muzzle + fdir * run.rng.uniform(110.0f, 250.0f);
                     pool_at.y = std::clamp(pool_at.y, HUD_TOP + 60.0f, WALL_TOP - 40.0f);
                     run.zones.push_back(
-                        {ZoneKind::NapalmPool, pool_at, 64.0f, 3.2f, 3.2f, 0.0f, run.rng.uniform(0, 100), true});
+                        {ZoneKind::NapalmPool, pool_at, 72.0f, 3.6f, 3.6f, 0.0f, run.rng.uniform(0, 100), true});
                 }
             }
             break;
@@ -2604,6 +3737,21 @@ void begin_wave(Ctx& c) {
     float count_mult = threat_count_mult(run.threat);
     if (run.mod == WaveMod::Swarm) count_mult *= 2.0f;
     if (run.mod == WaveMod::Giants) count_mult *= 0.65f;
+    if (run.mod == WaveMod::Siege) {
+        for (int k = 0; k < 3; ++k) {
+            run.spawns.push_back({wave_duration(d.wave) * (0.2f + 0.25f * static_cast<float>(k)), EnemyType::Barrel,
+                                  run.rng.uniform(90.0f, VIRTUAL_W - 90.0f)});
+        }
+        run.spawns.push_back(
+            {wave_duration(d.wave) * 0.45f, d.stage >= 8 ? EnemyType::Juggernaut : EnemyType::Brute, VIRTUAL_W * 0.5f});
+    } else if (run.mod == WaveMod::Ambush) {
+        EnemyType amb = d.stage >= 6 ? EnemyType::Phantom : EnemyType::Runner;
+        for (int k = 0; k < 6; ++k) {
+            float ax =
+                (k % 2 == 0) ? run.rng.uniform(42.0f, 120.0f) : run.rng.uniform(VIRTUAL_W - 120.0f, VIRTUAL_W - 42.0f);
+            run.spawns.push_back({wave_duration(d.wave) * (0.15f + 0.12f * static_cast<float>(k)), amb, ax});
+        }
+    }
     if (run.endless) {
         // Endless Mode: shift biomes/hazards every 5 waves, escalate bosses (double boss at wave 20+!),
         // and rotate twists across realms so every 5-wave chapter feels fresh!
@@ -2665,13 +3813,18 @@ void finish_run(Game& game, bool won) {
     r.won = won;
     r.endless = run.endless;
     r.stage = run.stage;
+    r.difficulty = run.difficulty;
     r.waves_cleared = won ? run.wave : std::max(0, run.wave - 1);
     r.tally = run.tally;
-    r.gems = gems_for_run(difficulty_for(run).stage, r.waves_cleared, 0, won) + run.gems_found;
+    float diff_gem = difficulty_spec(run.difficulty).gem_mult;
+    r.gems = static_cast<int>(std::round(
+                 static_cast<float>(gems_for_run(difficulty_for(run).stage, r.waves_cleared, 0, won)) * diff_gem)) +
+             run.gems_found;
     if (run.endless) {
-        int tier = std::max(1, run.wave / 5);
-        r.gems = r.waves_cleared * 5 + run.gems_found + (r.waves_cleared / 5) * 18 + (r.waves_cleared / 10) * 35;
-        (void)tier;
+        r.gems = static_cast<int>(std::round(static_cast<float>(r.waves_cleared * 5 + (r.waves_cleared / 5) * 18 +
+                                                                (r.waves_cleared / 10) * 35) *
+                                             diff_gem)) +
+                 run.gems_found;
     }
     if (won && !run.endless) {
         r.stars = stars_for_wall(run.wall_hp / run.stats.wall_max);
@@ -2761,6 +3914,7 @@ void start_run(Game& game) {
     run.rng = Rng{static_cast<uint64_t>(std::time(nullptr)) * 2654435761ull +
                   static_cast<uint64_t>(GetRandomValue(0, 1 << 30))};
     run.stage = game.request.endless ? 1 : game.request.stage;
+    run.difficulty = game.request.difficulty;
     run.unlocked_stage =
         game.request.endless ? std::max(meta.unlocked_stage, 5) : std::max(meta.unlocked_stage, run.stage);
     run.endless = game.request.endless;
@@ -2967,9 +4121,15 @@ void trigger_ali(Game& game) {
     float bonus = 0.7f * static_cast<float>(adr);
     int charmed = 0;
     for (auto& e : run.enemies) {
-        if (e.dead) continue;
-        e.charm = (e.type == EnemyType::Boss ? 1.8f : 3.8f) + bonus;
+        if (e.dead || e.entering || e.phase_invuln > 0.0f) continue;
+        e.charm = (e.type == EnemyType::Boss ? 1.5f : 3.8f) + bonus * (e.type == EnemyType::Boss ? 0.35f : 1.0f);
+        if (e.type == EnemyType::Boss && e.telegraph_t > 0.0f) {
+            e.telegraph_t = 0.0f;
+            e.telegraph_kind = 0;
+            float_text(run, "INTERRUPTED!", e.pos + Vec2{0, -e.radius - 24}, Color{255, 160, 210, 255}, 26.0f, 1.0f);
+        }
         e.burrowed = false;
+        e.phase_ghost_t = 0.0f;
         charmed++;
     }
     if (charmed > 0) spawn_coins(run, {VIRTUAL_W * 0.5f, WALL_TOP - 90}, std::min(40, 8 + charmed / 2));
@@ -3008,9 +4168,10 @@ void trigger_salama(Game& game) {
                     run.rng.uniform(340.0f, WALL_TOP - 190.0f)};
         float best_score = -1.0f;
         for (const auto& e : run.enemies) {
-            if (e.dead || e.pos.y < HUD_TOP + 30.0f) continue;
+            if (e.dead || e.entering || e.phase_ghost_t > 0.0f || e.pos.y < HUD_TOP + 30.0f) continue;
             float lane_pen = std::abs(e.pos.x - target.x) * 0.45f;
-            float score = e.pos.y + (e.type == EnemyType::Boss ? 600.0f : 0.0f) + (e.elite ? 220.0f : 0.0f) - lane_pen;
+            float score = e.pos.y + (e.type == EnemyType::Boss && !e.is_clone ? 600.0f : 0.0f) +
+                          (e.elite ? 220.0f : 0.0f) - lane_pen;
             if (score > best_score) {
                 best_score = score;
                 target = e.pos;
@@ -3124,6 +4285,8 @@ void update_run(Game& game, float real_dt) {
     run.flash = std::max(0.0f, run.flash - real_dt * 2.0f);
     run.hint_timer = std::max(0.0f, run.hint_timer - real_dt);
     run.banner.timer = std::max(0.0f, run.banner.timer - real_dt);
+    run.boss_casting_t = std::max(0.0f, run.boss_casting_t - real_dt);
+    if (run.boss_casting_t <= 0.0f) run.boss_casting.clear();
     run.soldier_pop = std::max(0.0f, run.soldier_pop - real_dt * 3.0f);
 
     if (run.picking) {

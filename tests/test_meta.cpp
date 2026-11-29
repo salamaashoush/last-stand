@@ -56,6 +56,8 @@ TEST_CASE("progress survives a save round trip", "[save]") {
     m.unit_levels[static_cast<size_t>(UnitType::Sniper)] = 2;
     m.loadout = {0, 3, -1, -1};
     m.stars[2] = 3;
+    m.stars[18] = 2;
+    m.difficulty = DifficultyMode::Nightmare;
     m.record(Lifetime::Kills, 999);
     auto back = deserialize_meta(serialize_meta(m));
     CHECK(back.gems == 321);
@@ -64,6 +66,8 @@ TEST_CASE("progress survives a save round trip", "[save]") {
     CHECK(back.unit_level(UnitType::Sniper) == 2);
     CHECK(back.loadout == m.loadout);
     CHECK(back.stars[2] == 3);
+    CHECK(back.stars[18] == 2);
+    CHECK(back.difficulty == DifficultyMode::Nightmare);
     CHECK(back.stat(Lifetime::Kills) == 999);
 }
 
@@ -98,13 +102,22 @@ TEST_CASE("themes and bosses are deterministic and handcrafted per stage", "[the
         CHECK(make_boss(key, true).power_count == 1);
     }
     CHECK(make_theme(1).night == 0.0f);
-    // Paced enemy introductions: Flyers debut on Stage 2, Shielders on Stage 3, Warlords on Stage 6!
+    CHECK(MAX_STAGE == 20);
+    CHECK(BIOME_COUNT == 10);
+    // Paced enemy introductions across all 20 stages!
     CHECK(wave_counts(1, 5).flyers == 0);
     CHECK(wave_counts(2, 5).flyers > 0);
     CHECK(wave_counts(2, 5).shielders == 0);
     CHECK(wave_counts(3, 5).shielders > 0);
     CHECK(wave_counts(5, 5).warlords == 0);
     CHECK(wave_counts(6, 5).warlords > 0);
+    CHECK(wave_counts(6, 5).phantoms > 0);
+    CHECK(wave_counts(7, 5).juggernauts == 0);
+    CHECK(wave_counts(8, 5).juggernauts > 0);
+    CHECK(wave_counts(10, 5).disruptors == 0);
+    CHECK(wave_counts(11, 5).disruptors > 0);
+    CHECK(wave_counts(12, 5).necromancers == 0);
+    CHECK(wave_counts(13, 5).necromancers > 0);
 }
 
 TEST_CASE("squad synergies activate from unit combinations", "[meta]") {

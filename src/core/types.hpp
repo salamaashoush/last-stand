@@ -46,8 +46,42 @@ enum class EnemyType : uint8_t {
     Burrower,
     Berserker,
     Warlord,
+    Phantom,
+    Juggernaut,
+    Disruptor,
+    Necromancer,
     Count
 };
+
+enum class DifficultyMode : uint8_t { Recruit, Veteran, Nightmare, Count };
+
+inline const char* difficulty_name(DifficultyMode d) {
+    switch (d) {
+    case DifficultyMode::Recruit:
+        return "RECRUIT";
+    case DifficultyMode::Veteran:
+        return "VETERAN";
+    case DifficultyMode::Nightmare:
+        return "NIGHTMARE";
+    case DifficultyMode::Count:
+        break;
+    }
+    return "VETERAN";
+}
+
+inline Color difficulty_color(DifficultyMode d) {
+    switch (d) {
+    case DifficultyMode::Recruit:
+        return {115, 225, 145, 255};
+    case DifficultyMode::Veteran:
+        return {255, 195, 75, 255};
+    case DifficultyMode::Nightmare:
+        return {255, 85, 90, 255};
+    case DifficultyMode::Count:
+        break;
+    }
+    return WHITE;
+}
 
 enum class TurretType : uint8_t { None, Cannon, Tesla, Flamer, Laser, Frost, Missile, Count };
 

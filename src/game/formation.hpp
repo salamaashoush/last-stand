@@ -38,7 +38,7 @@ inline const char* formation_blurb(Formation f) {
     case Formation::Wedge:
         return "+15% DMG  +15% CRIT";
     case Formation::Guard:
-        return "WIDE AIM  -12% WALL DMG";
+        return "WIDE AIM  -20% WALL DMG";
     case Formation::Count:
         break;
     }
@@ -58,7 +58,7 @@ inline float formation_knock_mult(Formation f) {
     return f == Formation::Guard ? 1.25f : 1.0f;
 }
 inline float formation_wall_resist(Formation f) {
-    return f == Formation::Guard ? 0.12f : 0.0f;
+    return f == Formation::Guard ? 0.20f : 0.0f;
 }
 inline float formation_aim_cone_deg(Formation f) {
     return f == Formation::Guard ? 26.0f : f == Formation::Wedge ? 11.0f : 16.0f;

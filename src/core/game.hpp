@@ -25,12 +25,14 @@ struct Input {
 struct RunRequest {
     int stage{1};
     bool endless{false};
+    DifficultyMode difficulty{DifficultyMode::Veteran};
 };
 
 struct RunResult {
     bool won{false};
     bool endless{false};
     int stage{1};
+    DifficultyMode difficulty{DifficultyMode::Veteran};
     int waves_cleared{0};
     int stars{0};
     int gems{0};
