@@ -1,20 +1,17 @@
 #pragma once
 #include "core/gfx.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <utility>
 
 namespace ls {
 
 inline void fill_tri(Vec2 a, Vec2 b, Vec2 c, Color col) {
-    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if (cross > 0) std::swap(b, c);
-    DrawTriangle(a.to_raylib(), b.to_raylib(), c.to_raylib(), col);
+    fill_poly(std::array{a, b, c}, col);
 }
 
 inline void fill_quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color col) {
-    fill_tri(a, b, c, col);
-    fill_tri(a, c, d, col);
+    fill_poly(std::array{a, b, c, d}, col);
 }
 
 // Inked brushes for small characters: every part lays its own outline first, so figures are
@@ -47,12 +44,13 @@ struct Ink {
     void spike(Vec2 base, Vec2 tip, float t, Color c) const {
         Vec2 d = (tip - base).normalized();
         Vec2 n{-d.y, d.x};
-        fill_tri(base + n * (t + w), base - n * (t + w), tip + d * (w * 1.7f), line_col);
+        fill_quad(base + n * (t + w) - d * w, base - n * (t + w) - d * w, tip + d * (w * 1.9f), tip + d * (w * 1.9f),
+                  line_col);
         fill_tri(base + n * t, base - n * t, tip, c);
     }
     void slab(float x, float y, float sx, float sy, float round, Color c) const {
-        DrawRectangleRounded({x - w, y - w, sx + w * 2, sy + w * 2}, round, 4, line_col);
-        DrawRectangleRounded({x, y, sx, sy}, round, 4, c);
+        DrawRectangleRounded({x - w, y - w, sx + w * 2, sy + w * 2}, round, 8, line_col);
+        DrawRectangleRounded({x, y, sx, sy}, round, 8, c);
     }
     void plate(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color col) const {
         Vec2 m = (a + b + c + d) * 0.25f;

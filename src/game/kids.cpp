@@ -1,4 +1,5 @@
 #include "game/kids.hpp"
+#include "game/pen.hpp"
 #include <algorithm>
 #include <cmath>
 #include <rlgl.h>
@@ -59,9 +60,7 @@ KidLook look(Kid k) {
 }
 
 void tri(Vec2 a, Vec2 b, Vec2 c, Color col) {
-    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if (cross > 0) std::swap(b, c);
-    DrawTriangle(a.to_raylib(), b.to_raylib(), c.to_raylib(), col);
+    fill_tri(a, b, c, col);
 }
 
 void heart(Vec2 c, float s, Color col) {
@@ -84,8 +83,9 @@ void draw_hair(const Gfx& g, const KidLook& L, Vec2 h, float r, bool back) {
         ellipse(g, h + Vec2{-r * 0.22f, -r * 0.86f}, r * 0.56f, r * 0.24f, dark);
         ellipse(g, h + Vec2{r * 0.26f, -r * 0.8f}, r * 0.44f, r * 0.2f, light);
         // Sideburns connecting cleanly toward the beard.
-        DrawRectangleRounded({h.x - r * 0.96f, h.y - r * 0.38f, r * 0.18f, r * 0.45f}, 0.5f, 4, dark);
-        DrawRectangleRounded({h.x + r * 0.78f, h.y - r * 0.38f, r * 0.18f, r * 0.45f}, 0.5f, 4, dark);
+        for (float d : {-1.0f, 1.0f})
+            fill_quad(h + Vec2{d * r * 0.93f, -r * 0.62f}, h + Vec2{d * r * 0.6f, -r * 0.62f},
+                      h + Vec2{d * r * 0.8f, r * 0.42f}, h + Vec2{d * r * 0.93f, r * 0.42f}, dark);
         return;
     }
     if (back) {
@@ -193,6 +193,9 @@ void draw_face(const Gfx& g, Kid k, const KidLook& L, Vec2 h, float r, KidPose p
 
 // Two fingers up: the peace sign Ali flashes in nearly every photo.
 void draw_peace_hand(const Gfx& g, const KidLook& L, Vec2 p, float s) {
+    for (int f = -1; f <= 1; f += 2)
+        taper(g, p, p + Vec2{static_cast<float>(f) * s * 0.22f, -s * 0.85f}, s * 0.36f, s * 0.36f,
+              Color{30, 20, 20, 255});
     disc(g, p, s * 0.32f, L.skin);
     for (int f = -1; f <= 1; f += 2) {
         Vec2 tip = p + Vec2{static_cast<float>(f) * s * 0.22f, -s * 0.85f};
@@ -272,8 +275,9 @@ void draw_kid(const Gfx& g, Kid k, Vec2 feet, float scale, KidPose pose, float t
         break;
     }
     for (auto [s, hand] : {std::pair{sl, hl}, std::pair{sr, hr}}) {
-        line(s, hand, S(8.5f), outline);
-        line(s, hand, S(6.5f), L.top);
+        taper(g, s, hand, S(8.8f), S(8.8f), outline);
+        disc(g, hand, S(5.7f), outline);
+        taper(g, s, hand, S(6.5f), S(6.5f), L.top);
     }
     disc(g, hl, S(4.5f), L.skin);
     if (pose == KidPose::Peace) {
@@ -322,7 +326,9 @@ void draw_kid_portrait(const Gfx& g, Kid k, Vec2 c, float r, float time, bool ha
     KidLook L = look(k);
     float hr = r * 0.62f;
     Vec2 h = c + Vec2{0, r * 0.1f};
-    DrawRectangleRounded({c.x - r * 0.75f, c.y + r * 0.55f, r * 1.5f, r * 0.6f}, 0.6f, 8, L.top);
+    DrawRectangleRounded({c.x - r * 0.75f - 1.5f, c.y + r * 0.55f - 1.5f, r * 1.5f + 3, r * 0.6f + 3}, 0.6f, 10,
+                         Color{30, 20, 20, 255});
+    DrawRectangleRounded({c.x - r * 0.75f, c.y + r * 0.55f, r * 1.5f, r * 0.6f}, 0.6f, 10, L.top);
     draw_hair(g, L, h, hr, true);
     disc(g, h + Vec2{-hr * 0.95f, hr * 0.12f}, hr * 0.2f, L.skin_shade);
     disc(g, h + Vec2{hr * 0.95f, hr * 0.12f}, hr * 0.2f, L.skin_shade);

@@ -35,6 +35,7 @@ void draw_trooper(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
     float len = gun_length(static_cast<int>(u));
     auto gun = [&](float x, float y) { return grip + Vec2{x * s, y * s}; };
 
+    if (level >= 8) glow(g, at(0, 1), 21 * s, Color{120, 236, 255, 110});
     ellipse(g, at(0, 11), 11 * s, 4 * s, Color{0, 0, 0, 90});
     bool bulky = u == UnitType::Gunner || u == UnitType::Flamer || u == UnitType::Grenadier;
     float w = bulky ? 8.2f : u == UnitType::Sniper ? 5.8f : 6.8f;
@@ -61,7 +62,7 @@ void draw_trooper(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
             float a = time * (recoil > 0.05f ? 26.0f : 3.0f) + fi(k) * PI * 0.5f;
             float x = std::cos(a) * 3.2f;
             Color c = std::sin(a) > 0 ? Color{138, 144, 164, 255} : BLUED;
-            DrawRectangleRec({gun(x - 1.1f, 0).x, gun(0, -len).y, 2.2f * s, (len - 7) * s}, c);
+            ink.slab(gun(x - 1.0f, 0).x, gun(0, -len).y, 2.0f * s, (len - 7) * s, 0.2f, c);
         }
         ink.slab(gun(-4.4f, 0).x, gun(0, -len + 2).y, 8.8f * s, 2.2f * s, 0.4f, BLUED);
         for (int k = 0; k < 5; ++k)
@@ -96,7 +97,7 @@ void draw_trooper(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
         break;
     case UnitType::Flamer: {
         ink.slab(gun(-1.7f, 0).x, gun(0, -len + 2).y, 3.4f * s, len * s, 0.3f, Color{176, 88, 44, 255});
-        fill_quad(gun(-1.6f, -len + 3), gun(1.6f, -len + 3), gun(3.2f, -len - 0.5f), gun(-3.2f, -len - 0.5f), BLUED);
+        ink.plate(gun(-1.6f, -len + 3), gun(1.6f, -len + 3), gun(2.8f, -len), gun(-2.8f, -len), GUNMETAL);
         ink.stick(gun(0, 0), at(3.4f, 6), 1.6f * s, Color{50, 46, 52, 255});
         float k = 0.7f + 0.3f * std::sin(time * 25.0f + p.x);
         glow(g, gun(0, -len - 1), 6 * s * k, Color{255, 150, 50, 230});
@@ -131,7 +132,7 @@ void draw_trooper(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
     DrawRectangleRec({at(-w, 0).x, at(0, 5).y, w * 2 * s, 1.6f * s}, LEATHER);
     for (float d : {-1.0f, 1.0f}) {
         ink.blob(at(d * (w - 0.4f), -0.8f), 2.9f * s, 2.4f * s, level >= 5 ? trim : dark);
-        disc(g, d < 0 ? fore : grip, 1.9f * s, SKIN);
+        ink.blob(d < 0 ? fore : grip, 1.8f * s, 1.8f * s, SKIN);
     }
 
     Vec2 h = at(-0.6f, -6.2f);
@@ -254,13 +255,6 @@ void draw_trooper(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
     case UnitType::Count:
         break;
     }
-    if (level >= 8) {
-        glow(g, at(0, 0), 15 * s, Color{120, 236, 255, 44});
-        for (int k = 0; k < 2; ++k) {
-            float a = time * 3.0f + fi(k) * PI + p.x;
-            disc(g, at(std::cos(a) * 10, 2 + std::sin(a) * 4), 0.9f * s, trim);
-        }
-    }
 }
 
 void draw_muzzle(const Gfx& g, Vec2 tip, UnitType u, float recoil, float scale, float time) {
@@ -355,8 +349,8 @@ void draw_round(const Gfx& g, const Bullet& b, float time) {
         Vec2 a = b.pos;
         for (int q = 1; q <= 4; ++q) {
             Vec2 e = b.pos - d * (fi(q) * 10.0f) + n * (std::sin(time * 61.0f + fi(q) * 2.6f + b.pos.y) * 7.5f);
-            line(a, e, 4.6f - fi(q) * 0.7f, Color{160, 96, 255, 190});
-            line(a, e, 1.5f, WHITE);
+            taper(g, a, e, 4.6f - fi(q) * 0.7f, 3.9f - fi(q) * 0.7f, Color{160, 96, 255, 190});
+            taper(g, a, e, 1.5f, 1.5f, WHITE);
             a = e;
         }
         glow(g, b.pos, 23, Color{176, 116, 255, 225});
@@ -428,9 +422,13 @@ void draw_round(const Gfx& g, const Bullet& b, float time) {
             line(b.pos + d * 10.0f, b.pos + n * (e * 6.0f) - d * 2.0f, 2.0f, Color{255, 250, 200, 235});
     }
     if (b.crit) {
+        // A turning spark at the tip.
         float r = 9.0f + 2.0f * std::sin(time * 40.0f);
-        line(b.pos - n * r, b.pos + n * r, 2.4f, Color{255, 214, 120, 235});
-        line(b.pos - d * r, b.pos + d * r, 2.4f, Color{255, 214, 120, 235});
+        for (int k = 0; k < 2; ++k) {
+            float a = time * 9.0f + b.pos.y * 0.02f + fi(k) * PI * 0.5f;
+            Vec2 u{std::cos(a) * r, std::sin(a) * r}, v{-u.y * 0.17f, u.x * 0.17f};
+            fill_quad(b.pos + u, b.pos + v, b.pos - u, b.pos - v, Color{255, 220, 130, 240});
+        }
     }
 }
 

@@ -200,6 +200,10 @@ int main() {
 #ifndef __EMSCRIPTEN__
     if (const char* dir = std::getenv("LS_GALLERY")) {
         game->persist = false;
+        if (const char* group = std::getenv("LS_CLOSEUP")) {
+            ls::render_closeups(*game, dir, group);
+            game->running = false;
+        }
         game->meta = ls::MetaProgress{};
         game->meta.gems = 1234;
         game->meta.unlocked_stage = 6;
@@ -208,7 +212,7 @@ int main() {
         // LS_PAGES="16 24" renders only those sheets.
         const char* only = std::getenv("LS_PAGES");
         std::string wanted = only ? std::string(" ") + only + " " : "";
-        for (int page = 0; page < ls::gallery_page_count(); ++page) {
+        for (int page = 0; game->running && page < ls::gallery_page_count(); ++page) {
             if (only && wanted.find(" " + std::to_string(page) + " ") == std::string::npos) continue;
             game->input = {};
             ls::gallery_prepare(*game, page);

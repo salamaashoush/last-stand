@@ -615,6 +615,7 @@ struct Run {
     std::vector<Prism> prisms;
     float prism_timer{14.0f};
     int next_uid{1};
+    float blast_heat{}; // how many explosions are still glowing
     float gate_timer{5.0f};
     int gate_rows{};
     int combo{};

@@ -23,5 +23,7 @@ void draw_turret_preview(Game& game, int type, int level, float x, float y, floa
 void gallery_prepare(Game& game, int page);
 void render_gallery(Game& game, int page);
 int gallery_page_count();
+// Exports every asset of one group alone and enlarged; see closeup.cpp for the groups.
+void render_closeups(Game& game, const char* dir, const char* group);
 
 } // namespace ls

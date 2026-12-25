@@ -172,9 +172,9 @@ void draw_abilities_air(const Gfx& g, const Run& run, float time) {
                  s * (1.7f - 0.2f * fi(q)), Color{255, byte(150 - fi(q) * 20), 40, byte(190 - fi(q) * 27)});
         fill_tri(p + side * s, p - side * s, p + back * (s * 5.0f), Color{255, 130, 40, 190});
         fill_tri(p + side * (s * 0.6f), p - side * (s * 0.6f), p + back * (s * 3.2f), Color{255, 226, 120, 220});
-        DrawPoly(p.to_raylib(), 7, s + 3, time * 260, Color{40, 18, 14, 255});
-        DrawPoly(p.to_raylib(), 7, s, time * 260, Color{120, 62, 44, 255});
-        DrawPoly((p - Vec2{s * 0.2f, s * 0.2f}).to_raylib(), 6, s * 0.5f, time * 260, Color{255, 150, 60, 255});
+        fill_ngon(p, 7, s + 3, time * 260, Color{40, 18, 14, 255});
+        fill_ngon(p, 7, s, time * 260, Color{120, 62, 44, 255});
+        fill_ngon((p - Vec2{s * 0.2f, s * 0.2f}), 6, s * 0.5f, time * 260, Color{255, 150, 60, 255});
     }
 }
 

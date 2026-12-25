@@ -1,6 +1,7 @@
 #include "game/stage_art.hpp"
 #include "core/constants.hpp"
 #include "core/gfx.hpp"
+#include "game/pen.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -32,9 +33,7 @@ float loop(float t) {
 }
 
 void tri(Vec2 a, Vec2 b, Vec2 c, Color col) {
-    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if (cross > 0) std::swap(b, c);
-    DrawTriangle(a.to_raylib(), b.to_raylib(), c.to_raylib(), col);
+    fill_tri(a, b, c, col);
 }
 void quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color col) {
     tri(a, b, c, col);
@@ -823,7 +822,7 @@ void paint_citadel(const Gfx& g, const Theme& th, Rng& r) {
     }
     for (int k = 0; k < 16; ++k) {
         Vec2 p = c + polar(fi(k) * TAU / 16, 169);
-        DrawPoly(p.to_raylib(), k % 2 ? 3 : 4, 8, fi(k) * 22.5f, rgba(214, 180, 255));
+        fill_ngon(p, k % 2 ? 3 : 4, 8, fi(k) * 22.5f, rgba(214, 180, 255));
     }
     // Moonlight thrown through stained glass.
     static const std::array<Color, 4> glass{rgba(255, 110, 170), rgba(110, 170, 255), rgba(255, 210, 110),
@@ -1099,8 +1098,8 @@ void paint_crypt(const Gfx& g, const Theme& th, Rng& r) {
             ellipse(g, p + Vec2{r.uniform(-36, 36) * (1 - u * 0.75f), 10 - u * 32}, 6, 4,
                     r.chance(0.3f) ? rgba(255, 238, 150) : rgba(226, 170, 50));
         }
-        DrawPoly((p + Vec2{-8, -16}).to_raylib(), 4, 6, 0, rgba(220, 50, 70));
-        DrawPoly((p + Vec2{13, -5}).to_raylib(), 4, 5, 0, rgba(60, 200, 160));
+        fill_ngon((p + Vec2{-8, -16}), 4, 6, 0, rgba(220, 50, 70));
+        fill_ngon((p + Vec2{13, -5}), 4, 5, 0, rgba(60, 200, 160));
     }
 }
 
@@ -2121,9 +2120,9 @@ void paint_starfall(const Gfx& g, const Theme& th, Rng& r) {
             line(a + (b - a) * (fi(j) / 5) - n * 20, a + (b - a) * (fi(j) / 5) + n * 20, 2, rgba(150, 190, 255));
         line(a, b, 2, rgba(150, 190, 255));
     }
-    DrawPoly(s.to_raylib(), 8, 31, 10, rgba(14, 12, 34));
-    DrawPoly(s.to_raylib(), 8, 27, 10, rgba(206, 206, 226));
-    DrawPoly(s.to_raylib(), 8, 15, 10, rgba(226, 176, 86));
+    fill_ngon(s, 8, 31, 10, rgba(14, 12, 34));
+    fill_ngon(s, 8, 27, 10, rgba(206, 206, 226));
+    fill_ngon(s, 8, 15, 10, rgba(226, 176, 86));
 }
 
 void live_starfall(const Gfx& g, float t) {
@@ -2215,9 +2214,9 @@ void live_singularity(const Gfx& g, float t) {
     for (int k = 0; k < 9; ++k) {
         float a = t * 0.16f + fi(k) * TAU / 9, d = 250 + 24 * std::sin(t * 0.6f + fi(k));
         Vec2 p = HOLE + polar(a, d);
-        DrawPoly((p + Vec2{4, 6}).to_raylib(), 5, 15 + fi(k % 3) * 5, t * 24 + fi(k) * 40, rgba(8, 2, 20));
-        DrawPoly(p.to_raylib(), 5, 15 + fi(k % 3) * 5, t * 24 + fi(k) * 40, rgba(120, 88, 170));
-        DrawPoly((p - Vec2{3, 3}).to_raylib(), 5, 8 + fi(k % 3) * 3, t * 24 + fi(k) * 40, rgba(172, 138, 220));
+        fill_ngon((p + Vec2{4, 6}), 5, 15 + fi(k % 3) * 5, t * 24 + fi(k) * 40, rgba(8, 2, 20));
+        fill_ngon(p, 5, 15 + fi(k % 3) * 5, t * 24 + fi(k) * 40, rgba(120, 88, 170));
+        fill_ngon((p - Vec2{3, 3}), 5, 8 + fi(k % 3) * 3, t * 24 + fi(k) * 40, rgba(172, 138, 220));
     }
 }
 

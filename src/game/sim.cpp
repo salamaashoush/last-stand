@@ -227,10 +227,15 @@ void shockwave(Run& run, Vec2 pos, float from, float to, float life, Color c) {
 
 void explosion_fx(Run& run, Vec2 pos, float radius, Color tint) {
     float k = std::clamp(radius / 60.0f, 0.55f, 2.8f);
+    // Light adds up. The more blasts are already burning, the dimmer each new one glows, so a
+    // carpet of them stays a carpet of fire instead of one white sheet.
+    float dim = 1.0f / (1.0f + run.blast_heat * 0.45f);
+    run.blast_heat = std::min(14.0f, run.blast_heat + radius / 80.0f);
     // 1. Instant white-hot core flash + double shockwave rings (fast white pressure ring + colored outer blast wave).
-    additive_particle(run, pos, {}, 0.14f, radius * 0.45f, radius * 1.35f, Color{255, 236, 190, 225}, PGlow, 0.0f);
-    shockwave(run, pos, radius * 0.18f, radius * 1.15f, 0.19f, Color{255, 250, 225, 225});
-    shockwave(run, pos, radius * 0.30f, radius * 1.65f, 0.32f, with_alpha(brighten(tint, 0.35f), 0.80f));
+    additive_particle(run, pos, {}, 0.14f, radius * 0.45f, radius * 1.35f,
+                      with_alpha(Color{255, 236, 190, 255}, 0.88f * dim), PGlow, 0.0f);
+    shockwave(run, pos, radius * 0.18f, radius * 1.15f, 0.19f, with_alpha(Color{255, 250, 225, 255}, 0.88f * dim));
+    shockwave(run, pos, radius * 0.30f, radius * 1.65f, 0.32f, with_alpha(brighten(tint, 0.35f), 0.80f * dim));
     // 2. Contrast dark billowing smoke plume behind the fire so explosions pop on bright biomes too.
     int smoke_n = radius >= 95.0f ? 8 : 5;
     for (int i = 0; i < smoke_n; ++i) {
@@ -240,7 +245,7 @@ void explosion_fx(Run& run, Vec2 pos, float radius, Color tint) {
                  run.rng.uniform(0.55f, 1.05f), radius * 0.30f, radius * 0.85f, Color{42, 36, 36, 170}, PSmoke, 1.4f);
     }
     // 3. Layered fireball clouds: bright core yellow -> vivid tint -> deep fiery crimson outer tongues.
-    int fire_n = radius >= 95.0f ? 12 : 8;
+    int fire_n = std::max(3, static_cast<int>((radius >= 95.0f ? 12.0f : 8.0f) * dim));
     for (int i = 0; i < fire_n; ++i) {
         float a = run.rng.uniform(0, 2 * PI);
         float s = run.rng.uniform(35, 135) * k;
@@ -252,7 +257,7 @@ void explosion_fx(Run& run, Vec2 pos, float radius, Color tint) {
                           radius * 0.68f, fire, PFire, 2.8f);
     }
     // 4. High-velocity incandescent directional spark streaks shooting radially outward!
-    int streak_n = radius >= 95.0f ? 18 : 12;
+    int streak_n = std::max(4, static_cast<int>((radius >= 95.0f ? 18.0f : 12.0f) * dim));
     for (int i = 0; i < streak_n; ++i) {
         float a = run.rng.uniform(0, 2 * PI);
         float s = run.rng.uniform(220, 560) * std::min(1.6f, k);
@@ -5403,7 +5408,6 @@ void trigger_salama(Game& game) {
     int adr = run.stats.level_of(CardId::Adrenaline);
     int heads = 3 + (adr > 0 ? 1 : 0) + (hl >= 3 ? 1 : 0) + (hl >= 5 ? 2 : 0);
     float dmg = std::max(150.0f, squad_power(run) * (1.85f + 0.45f * static_cast<float>(adr)) * hero_power(hl));
-    run.banner = {"SALAMA BABA BOOM!", "GIANT EXPLODING DAD HEADS!", Color{255, 210, 65, 255}, 1.2f, 1.2f, true};
     game.sound.play(Sfx::Cannon, 0.9f, 0.75f);
     game.sound.play(Sfx::LevelUp, 0.8f, 1.1f);
     Vec2 launch{VIRTUAL_W * 0.5f, WALL_TOP - 28.0f};
@@ -5561,6 +5565,7 @@ void update_run(Game& game, float real_dt) {
     run.time += dt;
     run.tally.time += dt;
     run.shot_sound_cd -= real_dt;
+    run.blast_heat = std::max(0.0f, run.blast_heat - real_dt * (4.0f + run.blast_heat * 1.5f));
 
     int visible = visible_soldiers(run.soldiers);
     run.squad_target_x = clamp_squad_x(run.squad_target_x, visible, run.formation);

@@ -146,9 +146,12 @@ MonsterHead brute(const Beast& b) {
         for (int k = -1; k <= 1; ++k) disc(b.g, fist + Vec2{fi(k) * b.r * 0.15f, b.r * 0.12f}, b.r * 0.075f, b.body);
         line(el + Vec2{-b.r * 0.2f, b.r * 0.16f}, el + Vec2{b.r * 0.16f, b.r * 0.2f}, b.r * 0.12f, DARK);
     }
+    // A slave chain across the chest.
     for (int k = 0; k < 7; ++k) {
         float a = 0.35f + fi(k) * 0.41f;
-        ring(b.g, b.at(std::cos(a) * 0.46f, -0.3f + std::sin(a) * 0.24f), b.r * 0.12f, STEEL);
+        Vec2 link = b.at(std::cos(a) * 0.46f, -0.3f + std::sin(a) * 0.24f);
+        disc(b.g, link, b.r * 0.085f + b.ink.w * 0.6f, b.ink.line_col);
+        disc(b.g, link, b.r * 0.085f, k % 2 ? STEEL : darken(STEEL, 0.3f));
     }
     Vec2 h = b.at(0, -0.52f);
     b.ink.spike(h + Vec2{0, -b.r * 0.14f}, h + Vec2{0, -b.r * 0.6f}, b.r * 0.24f, b.shade);
@@ -473,14 +476,18 @@ MonsterHead phantom(const Beast& b) {
     for (float d : {-1.0f, 1.0f}) {
         Vec2 hand = b.at(d * 0.84f, 0.1f + hov + 0.08f * std::sin(b.t * 5.0f + d));
         b.ink.joint(b.at(d * 0.34f, -0.18f + hov), b.at(d * 0.72f, -0.24f + hov), hand, b.r * 0.15f, b.body);
-        Vec2 pr = hand;
-        for (int k = 1; k <= 5; ++k) {
-            float u = fi(k) / 5.0f;
-            Vec2 q = hand + Vec2{d * b.r * (0.3f * std::sin(u * 2.4f)), b.r * 0.72f * u};
-            line(pr, q, b.r * 0.2f * (1.1f - u) + b.ink.w * 1.6f, b.ink.line_col);
-            line(pr, q, b.r * 0.2f * (1.1f - u), Color{216, 200, 255, 255});
-            pr = q;
+        std::array<Vec2, 7> q{};
+        std::array<float, 7> w{}, inked{};
+        for (size_t k = 0; k < q.size(); ++k) {
+            float u = fi(static_cast<int>(k)) / 6.0f;
+            q[k] = hand + Vec2{d * b.r * (0.3f * std::sin(u * 2.4f)), b.r * 0.72f * u};
+            w[k] = b.r * 0.2f * (1.08f - u);
+            inked[k] = w[k] + b.ink.w * 1.8f;
         }
+        disc(b.g, hand, inked[0] * 0.5f, b.ink.line_col);
+        band(q, inked, b.ink.line_col);
+        disc(b.g, hand, w[0] * 0.5f, Color{216, 200, 255, 255});
+        band(q, w, Color{216, 200, 255, 255});
     }
     Vec2 h = b.at(0, -0.4f + hov);
     b.ink.spike(h + Vec2{0, -b.r * 0.1f}, h + Vec2{b.r * 0.12f * std::sin(b.t * 3.0f), -b.r * 0.82f}, b.r * 0.4f,
@@ -598,12 +605,10 @@ MonsterHead necromancer(const Beast& b) {
                 BONE);
     for (int k = 0; k < 3; ++k) {
         float ph = std::fmod(b.t * 0.7f + fi(k) / 3.0f, 1.0f);
-        text(b.g,
-             k == 0   ? "x"
-             : k == 1 ? "+"
-                      : "o",
-             bk + Vec2{std::sin(ph * 6 + fi(k)) * b.r * 0.2f, -ph * b.r * 0.9f}, b.r * 0.4f, with_alpha(soul, 1 - ph),
-             Align::Center, false);
+        // Souls leaving the page.
+        Vec2 q = bk + Vec2{std::sin(ph * 6 + fi(k)) * b.r * 0.2f, -ph * b.r * 0.9f};
+        glow(b.g, q, b.r * 0.22f, with_alpha(soul, 0.8f * (1 - ph)));
+        disc(b.g, q, b.r * 0.07f * (1.2f - ph), with_alpha(brighten(soul, 0.5f), 1 - ph));
     }
     Vec2 st = b.at(0.78f, -0.8f + hov);
     b.ink.stick(b.at(0.72f, 0.94f), st, b.r * 0.1f, Color{88, 70, 62, 255});

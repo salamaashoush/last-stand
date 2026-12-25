@@ -16,53 +16,7 @@ Vec2 polar(float a, float d) {
     return {std::cos(a) * d, std::sin(a) * d};
 }
 
-// raylib's shapes have hard edges. These lay a one pixel fade along every outer edge, which is
-// what keeps diagonals and curves clean at any window size.
-constexpr float FADE = 1.1f;
-
-void quad4(const std::array<Vec2, 4>& p, const std::array<Color, 4>& c) {
-    Texture2D t = GetShapesTexture();
-    Rectangle src = GetShapesTextureRectangle();
-    float u = (src.x + src.width * 0.5f) / static_cast<float>(t.width);
-    float v = (src.y + src.height * 0.5f) / static_cast<float>(t.height);
-    float turn = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x) +
-                 (p[2].x - p[0].x) * (p[3].y - p[0].y) - (p[2].y - p[0].y) * (p[3].x - p[0].x);
-    rlSetTexture(t.id);
-    rlBegin(RL_QUADS);
-    for (size_t k = 0; k < 4; ++k) {
-        size_t q = turn > 0.0f ? 3 - k : k;
-        rlColor4ub(c[q].r, c[q].g, c[q].b, c[q].a);
-        rlTexCoord2f(u, v);
-        rlVertex2f(p[q].x, p[q].y);
-    }
-    rlEnd();
-    rlSetTexture(0);
-}
-
-// Fades the edge a-b away from `inside`.
-void fade_edge(Vec2 a, Vec2 b, Vec2 inside, Color c) {
-    Vec2 d = b - a;
-    float len = d.length();
-    if (len < 0.01f) return;
-    Vec2 n{-d.y / len * FADE, d.x / len * FADE};
-    if (n.dot(inside - a) > 0.0f) n = n * -1.0f;
-    Color out = with_alpha(c, 0.0f);
-    quad4({a, b, b + n, a + n}, {c, c, out, out});
-}
-
-void soft_poly(std::span<const Vec2> p, Color c) {
-    Vec2 m{};
-    for (Vec2 q : p) m += q * (1.0f / static_cast<float>(p.size()));
-    for (size_t k = 0; k < p.size(); ++k) {
-        Vec2 a = p[k], b = p[(k + 1) % p.size()];
-        fill_tri(m, a, b, c);
-        fade_edge(a, b, m, c);
-    }
-}
-
-void soft_quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color col) {
-    soft_poly(std::array{a, b, c, d}, col);
-}
+constexpr float FADE = 1.0f;
 
 void soft_ring(Vec2 c, float r0, float r1, float a0, float a1, Color col) {
     int n = std::max(6, static_cast<int>(std::abs(a1 - a0) / 9.0f));
@@ -129,13 +83,13 @@ void spear(Vec2 c, float w, float h, float tip, Color top, Color low) {
 
 void stud(Vec2 c, float r, Color gem) {
     auto lozenge = [&](float k, Color col) {
-        soft_quad(c + Vec2{0, -k}, c + Vec2{k, 0}, c + Vec2{0, k}, c + Vec2{-k, 0}, col);
+        fill_quad(c + Vec2{0, -k}, c + Vec2{k, 0}, c + Vec2{0, k}, c + Vec2{-k, 0}, col);
     };
     lozenge(r + 3, INK);
     lozenge(r, BRASS);
     lozenge(r * 0.66f, INK);
     lozenge(r * 0.52f, gem);
-    soft_poly(std::array<Vec2, 3>{{c + Vec2{0, -r * 0.52f}, c + Vec2{r * 0.52f, 0}, c + Vec2{-r * 0.52f, 0}}},
+    fill_poly(std::array<Vec2, 3>{{c + Vec2{0, -r * 0.52f}, c + Vec2{r * 0.52f, 0}, c + Vec2{-r * 0.52f, 0}}},
               brighten(gem, 0.4f));
 }
 
@@ -155,35 +109,59 @@ struct Brush {
     enum class Pass : uint8_t { Ink, Under, Face };
     const Gfx& g;
     Pass pass;
+    float grow{0.0f}; // how far the ink pass swells every shape; the union of them is the outline
 
     Color tone(Color c) const {
         if (pass == Pass::Ink) return with_alpha(INK, static_cast<float>(c.a) / 255.0f);
         return pass == Pass::Under ? darken(c, 0.42f) : c;
     }
-    void disc(Vec2 p, float r, Color c) const { ls::disc(g, p, r, tone(c)); }
-    void ellipse(Vec2 p, float rx, float ry, Color c) const { ls::ellipse(g, p, rx, ry, tone(c)); }
-    void tri(Vec2 a, Vec2 b, Vec2 c, Color col) const { soft_poly(std::array{a, b, c}, tone(col)); }
-    void quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color col) const { soft_quad(a, b, c, d, tone(col)); }
+    // Swells with round joins: mitred ones spur wherever two shapes of an icon share a corner.
+    void swollen(std::span<const Vec2> p, Color col) const {
+        Color c = tone(col);
+        fill_poly(p, c);
+        if (grow <= 0.0f) return;
+        for (size_t k = 0; k < p.size(); ++k) {
+            ls::line(p[k], p[(k + 1) % p.size()], grow * 2, c);
+            ls::disc(g, p[k], grow, c);
+        }
+    }
+    void disc(Vec2 p, float r, Color c) const { ls::disc(g, p, r + grow, tone(c)); }
+    void ellipse(Vec2 p, float rx, float ry, Color c) const { ls::ellipse(g, p, rx + grow, ry + grow, tone(c)); }
+    void tri(Vec2 a, Vec2 b, Vec2 c, Color col) const { swollen(std::array{a, b, c}, col); }
+    void quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color col) const { swollen(std::array{a, b, c, d}, col); }
     void line(Vec2 a, Vec2 b, float w, Color c) const {
         Vec2 d = (b - a).normalized(), n{-d.y * w * 0.5f, d.x * w * 0.5f};
-        soft_quad(a + n, b + n, b - n, a - n, tone(c));
+        quad(a + n, b + n, b - n, a - n, c);
     }
     void ring(Vec2 c, float r0, float r1, float a0, float a1, Color col) const {
-        soft_ring(c, r0, r1, a0, a1, tone(col));
+        // Swelling an open arc also lengthens it, so its ends keep their outline.
+        float extra = a1 - a0 >= 360.0f ? 0.0f : grow / ((r0 + r1) * 0.5f) * RAD2DEG;
+        soft_ring(c, std::max(0.0f, r0 - grow), r1 + grow, a0 - extra, a1 + extra, tone(col));
     }
     void dome(Vec2 c, float r, Color col) const {
         std::array<Vec2, 17> p{};
         for (int k = 0; k < 17; ++k) p[static_cast<size_t>(k)] = c + polar(PI + PI * fi(k) / 16, r);
-        soft_poly(p, tone(col));
+        swollen(p, col);
     }
     void poly(Vec2 c, int n, float r, float turn, Color col) const {
         std::array<Vec2, 12> p{};
         for (int k = 0; k < n; ++k) p[static_cast<size_t>(k)] = c + polar(turn * DEG2RAD + fi(k) * 2 * PI / fi(n), r);
-        soft_poly(std::span(p).first(static_cast<size_t>(n)), tone(col));
+        swollen(std::span(p).first(static_cast<size_t>(n)), col);
     }
-    void star(Vec2 c, float r, Color col) const { star5(c, r, tone(col)); }
+    void star(Vec2 c, float r, Color col) const {
+        star5(c, r, tone(col));
+        if (grow <= 0.0f) return;
+        std::array<Vec2, 10> p{};
+        for (int k = 0; k < 10; ++k)
+            p[static_cast<size_t>(k)] = c + polar(-PI / 2 + fi(k) * PI / 5, k % 2 ? r * 0.45f : r);
+        for (size_t k = 0; k < p.size(); ++k) {
+            ls::line(p[k], p[(k + 1) % p.size()], grow * 2, tone(col));
+            ls::disc(g, p[k], grow, tone(col));
+        }
+    }
     void box(Rectangle r, float round, Color col) const {
-        float k = std::min(r.width, r.height) * 0.5f * std::min(round, 1.0f);
+        float k = std::min(r.width, r.height) * 0.5f * std::min(round, 1.0f) + grow;
+        r = inset(r, -grow);
         Color c = tone(col);
         DrawRectangleRec({r.x + k, r.y, r.width - 2 * k, r.height}, c);
         DrawRectangleRec({r.x, r.y + k, r.width, r.height - 2 * k}, c);
@@ -229,14 +207,12 @@ void paint_icon(const Brush& b, Icon i, Vec2 c, float r, Color t, float time) {
         break;
     }
     case Icon::Tree:
-        L(0, 0.9f, 0, -0.1f, 0.2f, d);
-        for (auto [x, y] :
-             {std::array{-0.62f, 0.1f}, std::array{0.62f, 0.1f}, std::array{-0.36f, -0.5f}, std::array{0.36f, -0.5f}}) {
-            L(0, y + 0.42f, x, y, 0.13f, d);
-            b.disc(P(x, y), r * 0.26f, t);
-        }
-        b.disc(P(0, -0.74f), r * 0.24f, t);
-        L(0, 0.0f, 0, -0.7f, 0.13f, d);
+        L(0, 0.92f, 0, -0.5f, 0.2f, d);
+        for (auto [x, y] : {std::array{-0.6f, 0.12f}, std::array{0.6f, 0.12f}}) L(0, y + 0.44f, x, y, 0.15f, d);
+        for (auto [x, y, q] :
+             {std::array{-0.6f, 0.08f, 0.27f}, std::array{0.6f, 0.08f, 0.27f}, std::array{-0.4f, -0.44f, 0.3f},
+              std::array{0.4f, -0.44f, 0.3f}, std::array{0.0f, -0.68f, 0.32f}})
+            b.disc(P(x, y), r * q, t);
         break;
     case Icon::Hero:
         // Caped hero: wide shoulders, a mask, and a star on the chest.
@@ -373,16 +349,18 @@ void paint_icon(const Brush& b, Icon i, Vec2 c, float r, Color t, float time) {
         for (float x : {-0.84f, 0.0f, 0.84f}) b.disc(P(x, x == 0.0f ? -0.84f : -0.56f), r * 0.13f, brighten(t, 0.45f));
         break;
     case Icon::Flame: {
-        float w = std::sin(time * 9.0f + c.x) * 0.08f;
-        T(-0.56f, 0.3f, 0.5f, 0.3f, 0.1f + w, -1.0f, t);
-        T(-0.62f, 0.4f, 0.0f, 0.3f, -0.42f - w, -0.42f, t);
+        float w = std::sin(time * 9.0f) * 0.08f;
+        Color core{255, 232, 130, 255};
+        b.quad(P(-0.58f, 0.22f), P(0.58f, 0.22f), P(0.36f, -0.32f), P(0.1f + w, -1.0f), t);
+        b.tri(P(-0.6f, 0.36f), P(0.1f, 0.2f), P(-0.5f - w, -0.52f), t);
+        b.tri(P(-0.58f, 0.22f), P(0.36f, -0.2f), P(0.1f + w, -1.0f), t);
         b.disc(P(0, 0.34f), r * 0.6f, t);
-        T(-0.26f, 0.46f, 0.26f, 0.46f, w, -0.3f, Color{255, 232, 130, 255});
-        b.disc(P(0, 0.5f), r * 0.29f, Color{255, 232, 130, 255});
+        T(-0.27f, 0.42f, 0.27f, 0.42f, w, -0.3f, core);
+        b.disc(P(0, 0.48f), r * 0.29f, core);
         break;
     }
     case Icon::Infinity:
-        for (float s : {-1.0f, 1.0f}) b.ring(P(s * 0.46f, 0), r * 0.24f, r * 0.5f, 0, 360, t);
+        for (float s : {-1.0f, 1.0f}) b.ring(P(s * 0.5f, 0), r * 0.3f, r * 0.5f, 0, 360, t);
         break;
     case Icon::Calendar:
         B(-0.76f, -0.64f, 1.52f, 1.44f, 0.16f, t);
@@ -430,6 +408,7 @@ void paint_icon(const Brush& b, Icon i, Vec2 c, float r, Color t, float time) {
     case Icon::Check:
         L(-0.7f, 0.04f, -0.2f, 0.54f, 0.3f, t);
         L(-0.24f, 0.54f, 0.74f, -0.5f, 0.3f, t);
+        b.disc(P(-0.22f, 0.54f), r * 0.15f, t);
         break;
     case Icon::Dice:
         b.quad(P(0, -0.92f), P(0.84f, -0.44f), P(0, 0.04f), P(-0.84f, -0.44f), brighten(t, 0.3f));
@@ -437,7 +416,7 @@ void paint_icon(const Brush& b, Icon i, Vec2 c, float r, Color t, float time) {
         b.quad(P(0.84f, -0.4f), P(0, 0.08f), P(0, 0.96f), P(0.84f, 0.48f), darken(t, 0.25f));
         b.disc(P(0, -0.44f), r * 0.13f, d);
         for (float k : {-0.18f, 0.22f}) b.disc(P(-0.42f + k * 0.8f, 0.28f + k), r * 0.1f, d);
-        for (float k : {-0.2f, 0.0f, 0.2f}) b.disc(P(0.42f + k, 0.28f + k), r * 0.09f, d);
+        for (float k : {-1.0f, 0.0f, 1.0f}) b.disc(P(0.42f + k * 0.2f, 0.26f - k * 0.26f), r * 0.09f, d);
         break;
     case Icon::Line:
         for (int k = -1; k <= 1; ++k) {
@@ -494,10 +473,9 @@ void paint_icon(const Brush& b, Icon i, Vec2 c, float r, Color t, float time) {
 void icon(const Gfx& g, Icon i, Vec2 c, float r, Color t, float time) {
     // Faint icons stay a single wash; stacking passes would show through.
     if (t.a > 150) {
-        float ow = std::clamp(r * 0.15f, 1.3f, 5.0f);
-        Vec2 low{0, r * 0.05f};
-        for (int k = 0; k < 8; ++k)
-            paint_icon({g, Brush::Pass::Ink}, i, c + low + polar(fi(k) * PI / 4, ow), r, t, time);
+        Brush ink{g, Brush::Pass::Ink, std::clamp(r * 0.15f, 1.3f, 5.0f)};
+        paint_icon(ink, i, c, r, t, time);
+        paint_icon(ink, i, c + Vec2{0, r * 0.1f}, r, t, time);
         paint_icon({g, Brush::Pass::Under}, i, c + Vec2{0, r * 0.1f}, r, t, time);
     }
     paint_icon({g, Brush::Pass::Face}, i, c, r, t, time);
@@ -627,8 +605,8 @@ void text_left(const Gfx& g, std::string_view s, Vec2 p, float size, float max_w
 void pips(const Gfx&, Vec2 c, int filled, int total, float r, Color on) {
     for (int k = 0; k < total; ++k) {
         Vec2 p{c.x + (fi(k) - fi(total - 1) * 0.5f) * r * 2.7f, c.y};
-        soft_quad(p + Vec2{0, -r - 2}, p + Vec2{r + 2, 0}, p + Vec2{0, r + 2}, p + Vec2{-r - 2, 0}, INK);
-        soft_quad(p + Vec2{0, -r}, p + Vec2{r, 0}, p + Vec2{0, r}, p + Vec2{-r, 0},
+        fill_quad(p + Vec2{0, -r - 2}, p + Vec2{r + 2, 0}, p + Vec2{0, r + 2}, p + Vec2{-r - 2, 0}, INK);
+        fill_quad(p + Vec2{0, -r}, p + Vec2{r, 0}, p + Vec2{0, r}, p + Vec2{-r, 0},
                   k < filled ? on : Color{64, 60, 80, 255});
     }
 }

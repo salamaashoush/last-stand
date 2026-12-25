@@ -2,6 +2,7 @@
 #include "core/ui_kit.hpp"
 #include "game/boss_patterns.hpp"
 #include "game/card_art.hpp"
+#include "game/emblem.hpp"
 #include "game/formation.hpp"
 #include "game/kids.hpp"
 #include "game/pen.hpp"
@@ -58,10 +59,10 @@ void socket(Game& game, Vec2 c, float r, CardId id, int level, bool empty_abilit
     bool evo = filled && card_kind(id) == CardKind::Evolution;
     Color face = filled ? kind_color(id, game.time) : empty_ability ? Color{52, 34, 66, 255} : Color{30, 40, 62, 255};
     if (evo) glow(g, c, r * 1.8f, with_alpha(face, 0.6f + 0.2f * std::sin(game.time * 4.0f)));
-    DrawPoly(c.to_raylib(), 6, r * 1.1f, 30, INK);
-    DrawPoly(c.to_raylib(), 6, r, 30, evo ? GILT : filled ? BRASS : Color{84, 80, 98, 255});
-    DrawPoly(c.to_raylib(), 6, r * 0.86f, 30, darken(face, 0.35f));
-    DrawPoly((c + Vec2{0, -r * 0.05f}).to_raylib(), 6, r * 0.74f, 30, face);
+    fill_ngon(c, 6, r * 1.1f, 30, INK);
+    fill_ngon(c, 6, r, 30, evo ? GILT : filled ? BRASS : Color{84, 80, 98, 255});
+    fill_ngon(c, 6, r * 0.86f, 30, darken(face, 0.35f));
+    fill_ngon((c + Vec2{0, -r * 0.05f}), 6, r * 0.74f, 30, face);
     if (!filled) return;
     draw_card_icon(game, id, c, r * 0.52f);
     if (evo || card_def(id).max_level == 0) return;
@@ -814,10 +815,8 @@ void draw_command_bar(Game& game) {
     float cd = std::clamp(run.airstrike_cd / run.stats.airstrike_cooldown(), 0.0f, 1.0f);
     bool ready = run.airstrike_cd <= 0.0f && run.plane_t < 0.0f;
     medal(g, ab, 32, ready ? Color{206, 62, 44, 255} : Color{66, 62, 76, 255}, BRASS, ready, game.time);
-    if (auto* pl = game.assets.get_texture("plane")) {
-        DrawTexturePro(*pl, {0, 0, static_cast<float>(pl->width), static_cast<float>(pl->height)}, {ab.x, ab.y, 50, 50},
-                       {25, 25}, 0, ready ? WHITE : Color{150, 150, 160, 255});
-    }
+    Color hull = ready ? Color{232, 238, 250, 255} : Color{138, 140, 154, 255};
+    emblem::jet(emblem::pen(g, 22), ab, 21, hull, ready ? Color{255, 206, 72, 255} : Color{104, 104, 118, 255});
     if (!ready && run.plane_t < 0.0f)
         DrawCircleSector(ab.to_raylib(), 25, -90, -90 + 360 * cd, 28, Color{10, 8, 18, 170});
     key_hint(game, {ab.x, ab.y - 38}, KEY_SPACE);
@@ -859,10 +858,13 @@ void render_hud(Game& game) {
         float k = std::clamp(run.combo_timer / 2.4f, 0.0f, 1.0f);
         Color c = mix(Color{255, 190, 60, 255}, Color{255, 50, 50, 255}, std::min(1.0f, fi(run.combo) / 300.0f));
         float size = 40 + std::min(26.0f, fi(run.combo) * 0.07f);
-        Vec2 at{634, 850.0f};
-        icon(g, Icon::Flame, at + Vec2{0, -size * 0.78f}, size * 0.4f, with_alpha(c, 0.35f + 0.65f * k), game.time);
-        text(g, std::format("{}", run.combo), at, size, with_alpha(c, 0.5f + 0.5f * k));
-        DrawRectangleRec({at.x - 38, at.y + size * 0.5f, 76 * k, 5}, with_alpha(c, 0.9f));
+        // Top centre is the one column no gate, turret or squad ever covers.
+        Vec2 at{376, run.boss_alive() ? 262.0f : 122.0f};
+        float w = text_width(g, std::format("{}", run.combo), size);
+        icon(g, Icon::Flame, {at.x - w * 0.5f - size * 0.42f, at.y}, size * 0.36f, with_alpha(c, 0.7f + 0.3f * k),
+             game.time);
+        text(g, std::format("{}", run.combo), at, size, with_alpha(c, 0.6f + 0.4f * k));
+        DrawRectangleRec({360 - 40 * k, at.y + size * 0.5f, 80 * k, 4}, with_alpha(c, 0.9f));
     }
     if (live) {
         draw_boss_bar(game);

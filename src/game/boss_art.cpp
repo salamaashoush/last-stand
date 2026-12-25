@@ -1,6 +1,8 @@
 #include "game/boss_art.hpp"
 #include "core/gfx.hpp"
+#include "game/pen.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace ls {
@@ -8,9 +10,7 @@ namespace ls {
 namespace {
 
 void tri(Vec2 a, Vec2 b, Vec2 c, Color col) {
-    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if (cross > 0) std::swap(b, c);
-    DrawTriangle(a.to_raylib(), b.to_raylib(), c.to_raylib(), col);
+    fill_tri(a, b, c, col);
 }
 
 // Shared palette and brushes. Every part paints its own outline before its fill, so bodies are
@@ -30,18 +30,14 @@ struct Pen {
         glow(g, p + Vec2{-rx * 0.28f, -ry * 0.45f}, std::min(rx, ry) * 0.85f, with_alpha(rim, 0.55f));
     }
     void limb(Vec2 a, Vec2 b, float wa, float wb, Color c) const {
-        constexpr int N = 9;
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int i = 0; i <= N; ++i) {
-                float k = static_cast<float>(i) / N;
-                disc(g, a + (b - a) * k, (wa + (wb - wa) * k) * 0.5f + (pass == 0 ? ow : 0.0f), pass == 0 ? ink : c);
-            }
-        }
+        taper(g, a, b, wa + ow * 2, wb + ow * 2, ink);
+        taper(g, a, b, wa, wb, c);
     }
     void spike(Vec2 base, Vec2 tip, float w, Color c) const {
         Vec2 d = (tip - base).normalized();
         Vec2 n{-d.y, d.x};
-        tri(base + n * (w + ow), base - n * (w + ow), tip + d * (ow * 1.6f), ink);
+        fill_quad(base + n * (w + ow) - d * ow, base - n * (w + ow) - d * ow, tip + d * (ow * 1.8f),
+                  tip + d * (ow * 1.8f), ink);
         tri(base + n * w, base - n * w, tip, c);
     }
     void slab(Rectangle q, float round, Color c) const {
@@ -114,9 +110,9 @@ void golem(const Pen& p, Vec2 c) {
     float r = p.r;
     float sway = std::sin(p.t * 2.0f) * r * 0.05f;
     auto rock = [&](Vec2 q, float s, int sides, float rot, Color col) {
-        DrawPoly(q.to_raylib(), sides, s + p.ow, rot, p.ink);
-        DrawPoly(q.to_raylib(), sides, s, rot, col);
-        DrawPoly((q + Vec2{-s * 0.16f, -s * 0.2f}).to_raylib(), sides, s * 0.62f, rot, with_alpha(p.rim, 0.55f));
+        fill_ngon(q, sides, s + p.ow, rot, p.ink);
+        fill_ngon(q, sides, s, rot, col);
+        fill_ngon((q + Vec2{-s * 0.16f, -s * 0.2f}), sides, s * 0.62f, rot, with_alpha(p.rim, 0.55f));
     };
     for (float s : {-1.0f, 1.0f}) {
         rock(c + Vec2{s * r * 0.42f, r * 0.82f}, r * 0.3f, 6, 15, p.shade);
@@ -132,8 +128,8 @@ void golem(const Pen& p, Vec2 c) {
     rock(c + Vec2{0, r * 0.06f}, r * 0.98f, 8, 22.5f, p.body);
     float pulse = 0.6f + 0.4f * std::sin(p.t * 3.0f);
     glow(p.g, c + Vec2{0, r * 0.42f}, r * 0.75f, with_alpha(p.accent, 0.6f * pulse));
-    DrawPoly((c + Vec2{0, r * 0.44f}).to_raylib(), 4, r * 0.25f + p.ow * 0.6f, 0, p.ink);
-    DrawPoly((c + Vec2{0, r * 0.44f}).to_raylib(), 4, r * 0.25f, 0, brighten(p.accent, 0.35f));
+    fill_ngon((c + Vec2{0, r * 0.44f}), 4, r * 0.25f + p.ow * 0.6f, 0, p.ink);
+    fill_ngon((c + Vec2{0, r * 0.44f}), 4, r * 0.25f, 0, brighten(p.accent, 0.35f));
     line(c + Vec2{-r * 0.62f, r * 0.1f}, c + Vec2{-r * 0.24f, r * 0.36f}, r * 0.05f, p.accent);
     line(c + Vec2{r * 0.62f, r * 0.14f}, c + Vec2{r * 0.24f, r * 0.4f}, r * 0.05f, p.accent);
     rock(c + Vec2{0, -r * 0.5f}, r * 0.46f, 6, 0, brighten(p.body, 0.06f));
@@ -428,7 +424,7 @@ void mech(const Pen& p, Vec2 c) {
     Vec2 q = c + Vec2{0, r * 0.26f};
     glow(p.g, q, r * 0.95f, with_alpha(p.accent, 0.55f + 0.2f * std::sin(p.t * 5.0f)));
     p.blob(q, r * 0.34f, r * 0.34f, dark);
-    DrawPoly(q.to_raylib(), 8, r * 0.27f, p.t * 80.0f, p.accent);
+    fill_ngon(q, 8, r * 0.27f, p.t * 80.0f, p.accent);
     disc(p.g, q, r * 0.13f, Color{255, 246, 214, 255});
     // Visor head.
     p.slab({c.x - r * 0.42f, c.y - r * 0.98f, r * 0.84f, r * 0.5f}, 0.35f, steel);
@@ -578,8 +574,8 @@ void sovereign(const Pen& p, Vec2 c) {
     for (int k = 0; k < 4; ++k) {
         float a = p.t * 1.3f + static_cast<float>(k) * PI * 0.5f;
         Vec2 q = c + Vec2{std::cos(a) * r * 1.5f, std::sin(a) * r * 0.42f};
-        DrawPoly(q.to_raylib(), 4, r * 0.15f, a * RAD2DEG, p.ink);
-        DrawPoly(q.to_raylib(), 4, r * 0.11f, a * RAD2DEG, p.accent);
+        fill_ngon(q, 4, r * 0.15f, a * RAD2DEG, p.ink);
+        fill_ngon(q, 4, r * 0.11f, a * RAD2DEG, p.accent);
     }
 }
 
@@ -671,14 +667,19 @@ void mammoth(const Pen& p, Vec2 c) {
         a = q;
     }
     for (float s : {-1.0f, 1.0f}) {
-        constexpr int N = 11;
-        for (int pass = 0; pass < 2; ++pass)
-            for (int k = 0; k <= N; ++k) {
-                float u = static_cast<float>(k) / N;
-                Vec2 q =
-                    c + Vec2{s * r * (0.3f + 0.72f * std::sin(u * 2.3f)), r * (0.0f + 0.86f * u - 0.72f * u * u * u)};
-                disc(p.g, q, r * (0.13f - 0.09f * u) + (pass == 0 ? p.ow : 0.0f), pass == 0 ? p.ink : ivory);
-            }
+        constexpr size_t N = 14;
+        std::array<Vec2, N> q{};
+        std::array<float, N> w{}, inked{};
+        for (size_t k = 0; k < N; ++k) {
+            float u = static_cast<float>(k) / static_cast<float>(N - 1);
+            q[k] = c + Vec2{s * r * (0.3f + 0.76f * std::sin(u * 1.75f)), r * (1.0f * u - 1.12f * u * u)};
+            w[k] = r * (0.26f - 0.2f * u);
+            inked[k] = w[k] + p.ow * 2;
+        }
+        band(q, inked, p.ink);
+        disc(p.g, q.back(), inked.back() * 0.5f, p.ink);
+        band(q, w, ivory);
+        disc(p.g, q.back(), w.back() * 0.5f, ivory);
     }
     p.eyes(c + Vec2{0, -r * 0.5f}, r * 0.27f, r * 0.11f);
 }
@@ -812,23 +813,21 @@ void reaper(const Pen& p, Vec2 c) {
     Vec2 dir{std::cos(-0.95f + tilt), std::sin(-0.95f + tilt)};
     Vec2 low = c - dir * (r * 1.05f) + Vec2{0, r * 0.2f}, top = c + dir * (r * 1.45f) + Vec2{0, r * 0.2f};
     p.limb(low, top, r * 0.1f, r * 0.1f, Color{84, 66, 78, 255});
-    constexpr int N = 12;
+    constexpr size_t N = 14;
     Vec2 back{-dir.y, dir.x};
-    for (int pass = 0; pass < 3; ++pass) {
-        Vec2 pr = top;
-        for (int k = 1; k <= N; ++k) {
-            float u = static_cast<float>(k) / N;
-            Vec2 q = top - back * (r * 1.5f * u) + dir * (r * 0.42f * std::sin(u * 2.7f)) - dir * (r * 0.62f * u * u);
-            float w = r * 0.27f * (1.0f - u * 0.94f);
-            if (pass == 0) line(pr, q, w + p.ow * 2, p.ink);
-            if (pass == 1) line(pr, q, w, steel);
-            if (pass == 2) {
-                line(pr, q, w * 0.3f, WHITE);
-                if (k % 3 == 0) glow(p.g, q, r * 0.32f, with_alpha(p.accent, 0.6f));
-            }
-            pr = q;
-        }
+    std::array<Vec2, N> q{};
+    std::array<float, N> w{}, inked{}, edge{};
+    for (size_t k = 0; k < N; ++k) {
+        float u = static_cast<float>(k) / static_cast<float>(N - 1);
+        q[k] = top - back * (r * 1.5f * u) + dir * (r * 0.42f * std::sin(u * 2.7f)) - dir * (r * 0.62f * u * u);
+        w[k] = r * 0.27f * (1.0f - u * 0.94f);
+        inked[k] = w[k] + p.ow * 2;
+        edge[k] = w[k] * 0.3f;
     }
+    band(q, inked, p.ink);
+    band(q, w, steel);
+    band(q, edge, WHITE);
+    for (size_t k = 3; k < N; k += 3) glow(p.g, q[k], r * 0.32f, with_alpha(p.accent, 0.6f));
     for (float u : {-0.42f, 0.32f}) p.blob(c + dir * (r * u) + Vec2{0, r * 0.2f}, r * 0.12f, r * 0.11f, bone);
     Vec2 h = c + Vec2{0, -r * 0.62f};
     p.spike(h + Vec2{0, -r * 0.08f}, h + Vec2{0, -r * 0.74f}, r * 0.4f, p.body);

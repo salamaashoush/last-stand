@@ -1,6 +1,8 @@
 #pragma once
 #include "core/types.hpp"
+#include <array>
 #include <raylib.h>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -35,6 +37,17 @@ void ellipse(const Gfx& g, Vec2 p, float rx, float ry, Color c);
 void glow(const Gfx& g, Vec2 p, float r, Color c);
 void ring(const Gfx& g, Vec2 p, float r, Color c);
 void line(Vec2 a, Vec2 b, float w, Color c);
+
+// Filled shapes with a one pixel fade along their outer edges; raylib's own have none, so every
+// diagonal stair-steps. Polygons must be convex, in either winding.
+void quad4(const std::array<Vec2, 4>& p, const std::array<Color, 4>& c);
+void fade_edge(Vec2 a, Vec2 b, Vec2 inside, Color c);
+void fill_poly(std::span<const Vec2> p, Color c);
+void fill_ngon(Vec2 c, int n, float r, float turn_deg, Color col);
+// A round-ended limb that narrows from wa to wb.
+void taper(const Gfx& g, Vec2 a, Vec2 b, float wa, float wb, Color c);
+// A curved band through `p`, `w[i]` wide at each point.
+void band(std::span<const Vec2> p, std::span<const float> w, Color c);
 
 // The canvas is backed at a multiple of the virtual resolution so dense screens stay sharp.
 // Drawing stays in virtual units; cameras and scissor rectangles, which raylib applies in

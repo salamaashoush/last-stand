@@ -84,10 +84,7 @@ void star_shape(const Gfx&, Vec2 c, float r, Color col) {
 }
 
 void tri(Vec2 a, Vec2 b, Vec2 c, Color col) {
-    // raylib wants counter-clockwise winding; accept either by checking the sign.
-    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if (cross > 0) std::swap(b, c);
-    DrawTriangle(a.to_raylib(), b.to_raylib(), c.to_raylib(), col);
+    fill_tri(a, b, c, col);
 }
 
 // Enemies and bosses dress for the battleground they march across.
@@ -175,8 +172,8 @@ void draw_dress(const Gfx& g, int biome, Vec2 c, float r, float ry, float time, 
     case 7: {
         // Iron Foundry: brass cog & steam-plate headband.
         Vec2 cog = c + Vec2{0, -ry * 0.86f};
-        DrawPoly(cog.to_raylib(), 6, r * 0.3f + 1.5f, time * 25.0f, Color{42, 34, 28, 255});
-        DrawPoly(cog.to_raylib(), 6, r * 0.28f, time * 25.0f, Color{218, 162, 68, 255});
+        fill_ngon(cog, 6, r * 0.3f + 1.5f, time * 25.0f, Color{42, 34, 28, 255});
+        fill_ngon(cog, 6, r * 0.28f, time * 25.0f, Color{218, 162, 68, 255});
         disc(g, cog, r * 0.12f, Color{64, 52, 46, 255});
         break;
     }
@@ -234,6 +231,37 @@ void draw_barrel(const Gfx& g, Vec2 p, float r, float flash, float hp_ratio, flo
                              Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 150)});
 }
 
+// A jagged crystal grown around whatever got caught, thicker at the foot.
+void draw_ice(const Gfx& g, Vec2 p, float r) {
+    static constexpr std::array<std::pair<float, float>, 9> rim{{{-0.5f, -1.32f},
+                                                                 {0.16f, -1.5f},
+                                                                 {0.78f, -1.12f},
+                                                                 {1.2f, -0.3f},
+                                                                 {1.12f, 0.6f},
+                                                                 {0.62f, 1.1f},
+                                                                 {-0.66f, 1.1f},
+                                                                 {-1.14f, 0.52f},
+                                                                 {-1.12f, -0.46f}}};
+    std::array<Vec2, 9> q{};
+    for (size_t k = 0; k < q.size(); ++k) q[k] = p + Vec2{rim[k].first, rim[k].second} * r;
+    fill_poly(q, Color{120, 206, 250, 96});
+    Vec2 heart = p + Vec2{-0.18f, -0.3f} * r;
+    fill_poly(std::array{q[0], q[1], heart}, Color{236, 252, 255, 110});
+    fill_poly(std::array{q[8], q[0], heart}, Color{236, 252, 255, 64});
+    fill_poly(std::array{q[3], q[4], heart}, Color{40, 120, 190, 60});
+    fill_poly(std::array{q[4], q[5], heart}, Color{40, 120, 190, 90});
+    float w = std::max(1.5f, r * 0.07f);
+    for (size_t k = 0; k < q.size(); ++k) {
+        line(q[k], q[(k + 1) % q.size()], w, Color{232, 250, 255, 235});
+        disc(g, q[k], w * 0.5f, Color{232, 250, 255, 235});
+        if (k % 3 == 0) line(heart, q[k], w * 0.5f, Color{232, 250, 255, 110});
+    }
+    Ink ink{g, Color{58, 122, 170, 255}, std::max(1.0f, r * 0.05f)};
+    for (auto [x, h, lean] : {std::array{-1.0f, 0.62f, -0.22f}, std::array{-0.52f, 0.4f, -0.06f},
+                              std::array{0.44f, 0.46f, 0.08f}, std::array{0.98f, 0.7f, 0.24f}})
+        ink.spike(p + Vec2{x, 1.14f} * r, p + Vec2{x + lean, 1.14f - h} * r, r * 0.17f, Color{186, 236, 255, 255});
+}
+
 void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, float flash, bool slowed, bool elite,
                   float time, float shield_ratio, float shield_flash, bool armored, Color tint, float tint_amount,
                   int biome, float hurt, bool frozen, bool burrowed, bool corroded, bool buffed, float rage_k,
@@ -274,18 +302,23 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
     float ow = std::max(2.0f, r * 0.1f);
     bool bare_headed = type == EnemyType::Walker || type == EnemyType::Runner || type == EnemyType::Splitter;
     if (biome >= 0 && bare_headed && !armored) draw_dress(g, biome, head.at, head.r, head.r, time, false);
+    float crown_y = 1.02f;
     if (armored && type != EnemyType::Juggernaut && type != EnemyType::Shielder && type != EnemyType::Warlord) {
-        // Riveted half-helm.
-        DrawCircleSector(head.at.to_raylib(), head.r * 1.16f + 1.5f, 180, 360, 14, Color{34, 36, 46, 255});
-        DrawCircleSector(head.at.to_raylib(), head.r * 1.16f, 180, 360, 14, Color{150, 158, 176, 255});
-        line(head.at + Vec2{-head.r * 1.16f, 0}, head.at + Vec2{head.r * 1.16f, 0}, std::max(2.0f, head.r * 0.2f),
-             Color{98, 104, 122, 255});
-        line(head.at + Vec2{0, -head.r * 1.1f}, head.at, std::max(1.5f, head.r * 0.14f), Color{216, 222, 236, 255});
+        // Riveted half-helm, worn high enough to leave the face showing.
+        Vec2 hc = head.at - Vec2{0, head.r * 0.42f};
+        float hr = head.r * 0.98f, edge = std::max(1.5f, head.r * 0.1f);
+        DrawCircleSector(hc.to_raylib(), hr + edge, 180, 360, 24, Color{26, 28, 38, 255});
+        DrawCircleSector(hc.to_raylib(), hr, 180, 360, 24, Color{150, 158, 176, 255});
+        line(hc - Vec2{0, hr * 0.96f}, hc, std::max(1.5f, head.r * 0.16f), Color{206, 212, 228, 255});
+        line(hc + Vec2{-hr - edge, 0}, hc + Vec2{hr + edge, 0}, head.r * 0.2f + edge * 2, Color{26, 28, 38, 255});
+        line(hc + Vec2{-hr, 0}, hc + Vec2{hr, 0}, head.r * 0.2f, Color{108, 114, 134, 255});
+        for (float d : {-0.66f, 0.0f, 0.66f}) disc(g, hc + Vec2{d * hr, 0}, head.r * 0.055f, Color{214, 220, 234, 255});
+        crown_y = 1.38f;
     }
     if (elite) {
         float cw = head.r * 0.85f;
         float ch = cw * 0.55f;
-        Vec2 cb{head.at.x, head.at.y - head.r * 1.02f};
+        Vec2 cb{head.at.x, head.at.y - head.r * crown_y};
         Color gold{255, 205, 60, 255};
         Color gold_dark{170, 110, 20, 255};
         DrawRectangleRounded({cb.x - cw - 1.5f, cb.y - ch * 0.45f - 1.5f, cw * 2 + 3, ch * 0.5f + 3}, 0.3f, 4,
@@ -300,12 +333,7 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
         DrawRectangleRounded({cb.x - cw, cb.y - ch * 0.45f, cw * 2, ch * 0.5f}, 0.3f, 4, gold);
     }
     if (frozen) {
-        float block = r * figure * 1.18f;
-        Rectangle ice{c.x - block, c.y - block * 1.05f, block * 2.0f, block * 2.1f};
-        DrawRectangleRounded(ice, 0.22f, 4, Color{150, 228, 255, 130});
-        DrawRectangleRoundedLinesEx(ice, 0.22f, 4, 2.5f, Color{225, 248, 255, 230});
-        line({ice.x + 4, ice.y + ice.height * 0.5f}, {ice.x + ice.width * 0.5f, ice.y + 4}, 3.5f,
-             Color{255, 255, 255, 120});
+        draw_ice(g, p, r * figure);
     }
     if (corroded) {
         float b1 = std::fmod(time * 2.0f + p.x, 1.0f);
@@ -432,8 +460,8 @@ void draw_brute_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, flo
         for (int k = 0; k < 4; ++k) {
             float a = time * 1.6f + static_cast<float>(k) * (PI * 0.5f);
             Vec2 sh = c + Vec2{std::cos(a) * rx * 1.38f, std::sin(a) * ry * 1.18f};
-            DrawPoly(sh.to_raylib(), 4, r * 0.17f, a * RAD2DEG, outline);
-            DrawPoly(sh.to_raylib(), 4, r * 0.13f, a * RAD2DEG, k % 2 == 0 ? Color{255, 215, 95, 240} : gen.accent);
+            fill_ngon(sh, 4, r * 0.17f, a * RAD2DEG, outline);
+            fill_ngon(sh, 4, r * 0.13f, a * RAD2DEG, k % 2 == 0 ? Color{255, 215, 95, 240} : gen.accent);
         }
     }
 
@@ -487,10 +515,10 @@ void draw_brute_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, flo
         for (int k = -1; k <= 1; ++k) {
             Vec2 q =
                 c + Vec2{static_cast<float>(k) * rx * 0.5f, -ry * 0.5f + std::abs(static_cast<float>(k)) * ry * 0.18f};
-            DrawPoly(q.to_raylib(), 6, r * 0.22f + ow * 0.6f, 30, outline);
-            DrawPoly(q.to_raylib(), 6, r * 0.22f, 30, biome == 7 ? Color{88, 92, 106, 255} : Color{110, 112, 124, 255});
-            DrawPoly((q - Vec2{r * 0.04f, r * 0.05f}).to_raylib(), 6, r * 0.12f, 30,
-                     biome == 7 ? Color{255, 175, 65, 235} : Color{170, 174, 188, 255});
+            fill_ngon(q, 6, r * 0.22f + ow * 0.6f, 30, outline);
+            fill_ngon(q, 6, r * 0.22f, 30, biome == 7 ? Color{88, 92, 106, 255} : Color{110, 112, 124, 255});
+            fill_ngon((q - Vec2{r * 0.04f, r * 0.05f}), 6, r * 0.12f, 30,
+                      biome == 7 ? Color{255, 175, 65, 235} : Color{170, 174, 188, 255});
         }
     }
     if (biome == 6) {
@@ -535,25 +563,30 @@ void draw_brute_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, flo
         }
     }
 
-    // Curved, tapering horns built from overlapping discs.
+    // Curved, tapering horns.
     for (int k = 0; k < gen.horns; ++k) {
         float side = (k % 2 == 0) ? -1.0f : 1.0f;
         float tier = static_cast<float>(k / 2);
         Vec2 root = c + Vec2{side * rx * (0.42f + 0.22f * tier), -ry * (0.72f - 0.18f * tier)};
         float len = r * (0.85f - 0.2f * tier);
         float thick = r * (0.17f - 0.03f * tier);
-        constexpr int SEG = 10;
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int i = 0; i <= SEG; ++i) {
-                float t = static_cast<float>(i) / SEG;
-                Vec2 q = root + Vec2{side * len * (0.55f * t + 0.25f * t * t), -len * (0.9f * t - 0.35f * t * t)};
-                float w = thick * (1.0f - 0.85f * t);
-                if (pass == 0) {
-                    disc(g, q, w + ow * 0.8f, outline);
-                } else {
-                    disc(g, q, w, mix(bone, darken(bone, 0.35f), (i % 3 == 0) ? 0.5f : 0.0f));
-                }
-            }
+        std::array<Vec2, 14> q{};
+        std::array<float, 14> w{}, inked{};
+        for (size_t i = 0; i < q.size(); ++i) {
+            float t = static_cast<float>(i) / 13.0f;
+            q[i] = root + Vec2{side * len * (0.55f * t + 0.25f * t * t), -len * (0.9f * t - 0.35f * t * t)};
+            w[i] = thick * 2.0f * (1.0f - 0.9f * t);
+            inked[i] = w[i] + ow * 1.7f;
+        }
+        disc(g, q.front(), inked.front() * 0.5f, outline);
+        band(q, inked, outline);
+        disc(g, q.back(), inked.back() * 0.5f, outline);
+        disc(g, q.front(), w.front() * 0.5f, bone);
+        band(q, w, bone);
+        // Growth rings.
+        for (size_t i = 2; i < 11; i += 2) {
+            Vec2 d = (q[i + 1] - q[i - 1]).normalized(), n{-d.y * w[i] * 0.48f, d.x * w[i] * 0.48f};
+            line(q[i] - n, q[i] + n, thick * 0.16f, darken(bone, 0.3f));
         }
     }
 
@@ -1045,11 +1078,14 @@ void draw_mastery(const Gfx& g, TurretType type, int spec, bool apex, Vec2 p, fl
     }
     case TurretType::Flamer:
         if (first) {
+            for (float s : {-1.0f, 1.0f}) {
+                ink.spike(at(8, s * 7), at(-11, s * 24), 5, Color{240, 220, 178, 255});
+                ink.spike(at(14, s * 6), at(41, s * 5), 6, metal);
+            }
             ink.stick(at(-12, 0), at(17, 0), 19, Color{172, 54, 38, 255});
             for (float s : {-1.0f, 1.0f}) {
-                ink.spike(at(8, s * 9), at(-11, s * 23), 5, Color{240, 220, 178, 255});
-                ink.spike(at(18, s * 7), at(41, s * 5), 6, metal);
-                disc(g, at(17, s * 8), 3.6f, Color{255, 230, 90, 255});
+                disc(g, at(14, s * 5.5f), 4.6f, ink.line_col);
+                disc(g, at(14, s * 5.5f), 3.2f, Color{255, 230, 90, 255});
             }
             glow(g, at(35, 0), 15 + 4 * std::sin(time * 28.0f), Color{255, 150, 50, 240});
         } else {
@@ -1072,9 +1108,9 @@ void draw_mastery(const Gfx& g, TurretType type, int spec, bool apex, Vec2 p, fl
                 glow(g, e, 9 + 12 * charge, with_alpha(col, 0.35f + 0.6f * charge));
                 disc(g, e, 5, brighten(col, 0.35f));
             }
-            DrawPoly(c.to_raylib(), 3, 23, aim * RAD2DEG, ink.line_col);
-            DrawPoly(c.to_raylib(), 3, 18, aim * RAD2DEG, Color{222, 244, 255, 255});
-            DrawPoly(c.to_raylib(), 3, 10, aim * RAD2DEG, col);
+            fill_ngon(c, 3, 23, aim * RAD2DEG, ink.line_col);
+            fill_ngon(c, 3, 18, aim * RAD2DEG, Color{222, 244, 255, 255});
+            fill_ngon(c, 3, 10, aim * RAD2DEG, col);
         } else {
             for (float s : {-1.0f, 1.0f}) ink.stick(at(-13, s * 7), at(50, s * 5), 5.5f, metal);
             line(at(-8, 0), at(50, 0), 2.5f + 4.0f * charge, with_alpha(brighten(col, 0.4f), 0.35f + 0.65f * charge));
@@ -1096,11 +1132,11 @@ void draw_mastery(const Gfx& g, TurretType type, int spec, bool apex, Vec2 p, fl
             ink.blob(p, 14, 14, Color{84, 160, 206, 255});
             disc(g, p, 7 + std::sin(time * 6.0f), WHITE);
         } else {
-            ink.stick(at(-10, 0), at(22, 0), 15, Color{70, 126, 168, 255});
             for (int k = -1; k <= 1; ++k)
                 ink.spike(at(14, static_cast<float>(k) * 9),
                           at(42 - 7 * std::abs(static_cast<float>(k)), static_cast<float>(k) * 15), 6,
                           k == 0 ? WHITE : ice);
+            ink.stick(at(-10, 0), at(22, 0), 15, Color{70, 126, 168, 255});
             glow(g, at(24, 0), 20, Color{170, 240, 255, 170});
             ink.blob(at(-8, 0), 14, 14, metal);
             disc(g, at(-8, 0), 7, ice);
@@ -1119,11 +1155,11 @@ void draw_mastery(const Gfx& g, TurretType type, int spec, bool apex, Vec2 p, fl
                 }
         } else {
             for (float s : {-1.0f, 1.0f}) ink.stick(at(-18, s * 15), at(15, s * 15), 7, metal);
-            for (float s : {-1.0f, 1.0f}) ink.spike(at(-13, s * 6), at(-23, s * 19), 6, col);
+            glow(g, at(-22, 0), 20, with_alpha(Color{255, 170, 60, 255}, 0.4f + 0.5f * charge));
+            for (float s : {-1.0f, 1.0f}) ink.spike(at(-9, s * 7), at(-23, s * 20), 6, col);
             ink.stick(at(-13, 0), at(20, 0), 19, Color{232, 234, 240, 255});
             ink.spike(at(23, 0), at(45, 0), 10, col);
             line(at(5, -9.5f), at(5, 9.5f), 5, Color{250, 204, 50, 255});
-            glow(g, at(-15, 0), 12, with_alpha(Color{255, 170, 60, 255}, 0.3f + 0.5f * charge));
         }
         break;
     case TurretType::None:
@@ -1143,10 +1179,10 @@ void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, fl
     if (level >= 5) {
         glow(g, p, 48.0f + 5.0f * std::sin(time * 5.0f), with_alpha(def.color, 0.38f));
     }
-    DrawPoly((p + Vec2{0, 5}).to_raylib(), 8, 33, 22.5f, Color{0, 0, 0, 90});
-    DrawPoly(p.to_raylib(), 8, 33, 22.5f, level >= 5 ? Color{210, 165, 50, 255} : darken(stone, 0.5f));
-    DrawPoly(p.to_raylib(), 8, 30, 22.5f, stone);
-    DrawPoly(p.to_raylib(), 8, 23, 22.5f, darken(stone, 0.2f));
+    fill_ngon((p + Vec2{0, 5}), 8, 33, 22.5f, Color{0, 0, 0, 90});
+    fill_ngon(p, 8, 33, 22.5f, level >= 5 ? Color{210, 165, 50, 255} : darken(stone, 0.5f));
+    fill_ngon(p, 8, 30, 22.5f, stone);
+    fill_ngon(p, 8, 23, 22.5f, darken(stone, 0.2f));
     if (level >= 3) ring(g, p, 29.0f, with_alpha(def.color, level >= 5 ? 0.75f : 0.4f));
     for (int k = 0; k < 8; ++k) {
         float a = static_cast<float>(k) * PI / 4.0f + PI / 8.0f;
@@ -1158,10 +1194,18 @@ void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, fl
     Vec2 c = p - d * (recoil * 6.0f);
     auto barrel = [&](Vec2 from, float len, float w, Color col) {
         Vec2 to = from + d * len;
-        line(from, to, w + 3.0f, black);
+        line(from, to + d * 1.8f, w + 3.6f, black);
         line(from, to, w, col);
         line(from + n * (w * 0.22f), to + n * (w * 0.22f), std::max(1.0f, w * 0.22f), Color{255, 255, 255, 70});
     };
+    if (level == 2) {
+        for (int k = 0; k < 4; ++k) {
+            Vec2 q{std::cos(static_cast<float>(k) * PI / 2 + PI / 4),
+                   std::sin(static_cast<float>(k) * PI / 2 + PI / 4)};
+            line(p + q * 21.0f, p + q * 31.0f, 9.0f, black);
+            line(p + q * 22.0f, p + q * 30.0f, 6.0f, def.color);
+        }
+    }
     if (spec > 0) {
         draw_mastery(g, type, spec, level >= 5, p, aim, recoil, time, charge);
         return;
@@ -1251,8 +1295,8 @@ void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, fl
         float glow_k = std::clamp(charge, 0.0f, 1.0f);
         line(c, c + d * TURRET_BARREL, level >= 5 ? 5.0f : 3.5f, with_alpha(def.color, 0.4f + 0.6f * glow_k));
         glow(g, c + d * TURRET_BARREL, 6.0f + 13.0f * glow_k, with_alpha(def.color, glow_k));
-        DrawPoly(c.to_raylib(), 6, 18, aim * RAD2DEG, black);
-        DrawPoly(c.to_raylib(), 6, 16, aim * RAD2DEG, level >= 5 ? Color{220, 170, 75, 255} : darken(def.color, 0.3f));
+        fill_ngon(c, 6, 18, aim * RAD2DEG, black);
+        fill_ngon(c, 6, 16, aim * RAD2DEG, level >= 5 ? Color{220, 170, 75, 255} : darken(def.color, 0.3f));
         disc(g, c, 10, def.color);
         disc(g, c, 5.0f, Color{255, 235, 245, 255});
         break;
@@ -1263,14 +1307,14 @@ void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, fl
         Vec2 tip = c + d * (TURRET_BARREL - 4.0f);
         disc(g, tip, 8.0f, black);
         disc(g, tip, 5.8f, Color{165, 240, 255, 255});
-        DrawPoly(c.to_raylib(), 6, 20, time * 25.0f, black);
-        DrawPoly(c.to_raylib(), 6, 18, time * 25.0f, level >= 5 ? Color{110, 195, 240, 255} : Color{72, 148, 192, 255});
-        DrawPoly(c.to_raylib(), 6, 12, -time * 40.0f, Color{165, 238, 255, 255});
+        fill_ngon(c, 6, 20, time * 25.0f, black);
+        fill_ngon(c, 6, 18, time * 25.0f, level >= 5 ? Color{110, 195, 240, 255} : Color{72, 148, 192, 255});
+        fill_ngon(c, 6, 12, -time * 40.0f, Color{165, 238, 255, 255});
         if (level >= 3) {
             for (int k = 0; k < (level >= 5 ? 4 : 2); ++k) {
                 float a = time * 2.5f + static_cast<float>(k) * (2.0f * PI / static_cast<float>(level >= 5 ? 4 : 2));
-                DrawPoly((c + Vec2{std::cos(a), std::sin(a)} * 22.0f).to_raylib(), 4, 5.0f, a * RAD2DEG,
-                         Color{205, 248, 255, 240});
+                fill_ngon((c + Vec2{std::cos(a), std::sin(a)} * 22.0f), 4, 5.0f, a * RAD2DEG,
+                          Color{205, 248, 255, 240});
             }
         }
         glow(g, c, 18.0f + 5.0f * std::sin(time * 8.0f), Color{150, 238, 255, 195});
@@ -1286,19 +1330,15 @@ void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, fl
         line(back, front, pod_w + 6.0f, black);
         line(back, front, pod_w + 2.0f, level >= 5 ? Color{210, 155, 58, 255} : Color{86, 88, 98, 255});
         line(back + d * 4.0f, front - d * 3.0f, pod_w - 4.0f, Color{52, 54, 62, 255});
-        // Visible red-tipped warhead cones peeking out of the front tubes!
+        // Warheads seated in the mouth of the pod.
+        Ink pen{g, black, 1.8f};
+        line(back - d * 1.6f, back, pod_w + 6.0f, black);
         for (int k = 0; k < tubes; ++k) {
-            float off = tubes == 2 ? (k == 0 ? -5.5f : 5.5f) : (static_cast<float>(k - 1) * 7.2f);
-            Vec2 tip = front + n * off + d * 4.5f;
-            disc(g, tip, 4.4f, black);
-            disc(g, tip, 3.2f, Color{255, 78, 56, 255});
-            disc(g, tip + d * 1.0f, 1.4f, Color{255, 225, 160, 255});
-            if (level >= 3) {
-                Vec2 tip2 = front - d * 6.0f + n * off;
-                disc(g, tip2, 3.6f, black);
-                disc(g, tip2, 2.5f, Color{255, 105, 65, 255});
-            }
+            float off = tubes == 2 ? (k == 0 ? -4.6f : 4.6f) : (static_cast<float>(k - 1) * 7.2f);
+            pen.spike(front + n * off - d * 1.0f, front + n * off + d * 9.0f, 3.4f, Color{255, 82, 58, 255});
         }
+        line(front - d * 3.0f, front, pod_w + 6.0f, black);
+        line(front - d * 2.0f, front - d * 0.6f, pod_w + 2.0f, Color{132, 136, 150, 255});
         // Central laser-lock radar sensor!
         disc(g, c - d * 3.0f, 9.0f, black);
         disc(g, c - d * 3.0f, 7.2f, darken(def.color, 0.25f));
@@ -1351,7 +1391,7 @@ void draw_turrets(Game& game, const Run& run) {
             float pulse = afford ? 0.5f + 0.5f * std::sin(game.time * 5.0f) : 0.0f;
             Color c = afford ? Color{255, 220, 90, 255} : Color{210, 210, 210, 150};
             if (afford) glow(g, p, 60, Color{255, 220, 90, static_cast<unsigned char>(40 + pulse * 50)});
-            DrawPoly(p.to_raylib(), 8, 29, 22.5f, Color{20, 20, 30, 150});
+            fill_ngon(p, 8, 29, 22.5f, Color{20, 20, 30, 150});
             ring(g, p, 31 + pulse * 3, c);
             line(p - Vec2{11, 0}, p + Vec2{11, 0}, 5, c);
             line(p - Vec2{0, 11}, p + Vec2{0, 11}, 5, c);
@@ -1518,9 +1558,9 @@ void draw_prism(Game& game, const Prism& p) {
     DrawRectangleRec({p.pos.x - half + shine * 0.92f, y - 6, half * 0.12f, 12}, with_alpha(WHITE, 0.5f * a));
     for (float s : {-1.0f, 1.0f}) {
         Vec2 e{p.pos.x + s * half, y};
-        DrawPoly(e.to_raylib(), 4, 17, 0, with_alpha(ui::INK, a));
-        DrawPoly(e.to_raylib(), 4, 13, 0, with_alpha(ui::BRASS, a));
-        DrawPoly(e.to_raylib(), 4, 7, 0, with_alpha(brighten(col, 0.4f), a));
+        fill_ngon(e, 4, 17, 0, with_alpha(ui::INK, a));
+        fill_ngon(e, 4, 13, 0, with_alpha(ui::BRASS, a));
+        fill_ngon(e, 4, 7, 0, with_alpha(brighten(col, 0.4f), a));
     }
     disc(g, {p.pos.x, y}, 25, with_alpha(ui::INK, a));
     disc(g, {p.pos.x, y}, 22, with_alpha(ui::BRASS, a));
@@ -1548,33 +1588,33 @@ bool ground_ready(int key) {
     return find_ground(key) != nullptr;
 }
 
+// What is inside, sized to sit within a 44 unit window with room around it.
 void draw_loot_content(Game& game, const Loot& f, Vec2 c) {
     const auto& g = game.gfx;
     switch (f.kind) {
     case LootKind::Soldiers:
-        draw_soldier(g, c + Vec2{-4, 13}, 0, f.unit, 1.45f, game.time);
+        draw_soldier(g, c + Vec2{-3, 5}, 0, f.unit, 1.0f, game.time);
         break;
     case LootKind::Turret:
-        draw_turret(g, f.turret, 0, c, -PI / 2, 0, game.time, 1.0f);
+        rlPushMatrix();
+        rlTranslatef(c.x, c.y + 2.0f, 0.0f);
+        rlScalef(0.56f, 0.56f, 1.0f);
+        draw_turret(g, f.turret, 1, {0, 0}, -PI / 2, 0, game.time, 1.0f);
+        rlPopMatrix();
         break;
-    case LootKind::Card:
-        DrawRectangleRounded({c.x - 17, c.y - 23, 34, 46}, 0.2f, 4, Color{40, 30, 10, 255});
-        DrawRectangleRounded({c.x - 15, c.y - 21, 30, 42}, 0.2f, 4, Color{230, 150, 40, 255});
-        draw_op(c, '+', 26, WHITE);
+    case LootKind::Card: {
+        Ink ink{g, Color{24, 16, 30, 255}, 2.0f};
+        ink.slab(c.x - 12, c.y - 17, 24, 34, 0.24f, Color{236, 226, 204, 255});
+        DrawRectangleRounded({c.x - 9.5f, c.y - 14.5f, 19, 29}, 0.2f, 6, Color{126, 74, 200, 255});
+        ui::icon(g, Icon::Star, c, 8, Color{255, 214, 84, 255});
         break;
+    }
     case LootKind::Coins:
-        for (int k = 0; k < 5; ++k) {
-            Vec2 q = c + Vec2{static_cast<float>(k % 3 - 1) * 14.0f, static_cast<float>(k / 3) * -12.0f + 6.0f};
-            disc(g, q, 11, Color{150, 100, 10, 255});
-            disc(g, q, 9, Color{255, 205, 50, 255});
-        }
+        for (Vec2 q : {Vec2{-9, 6}, Vec2{9, 6}, Vec2{0, -7}}) ui::icon(g, Icon::Coin, c + q, 10.5f, WHITE);
         break;
     case LootKind::Gems:
-        for (int k = -1; k <= 1; ++k) {
-            Vec2 q = c + Vec2{static_cast<float>(k) * 15.0f, k == 0 ? -6.0f : 6.0f};
-            DrawPoly(q.to_raylib(), 4, 13, 0, Color{20, 60, 90, 255});
-            DrawPoly(q.to_raylib(), 4, 11, 0, Color{110, 220, 255, 255});
-        }
+        for (Vec2 q : {Vec2{-9, -6}, Vec2{9, -5}, Vec2{0, 7}})
+            ui::icon(g, Icon::Gem, c + q, 10.5f, Color{120, 226, 255, 255});
         break;
     }
 }
@@ -1643,9 +1683,10 @@ void draw_loot(Game& game, const Loot& f) {
     switch (f.lock) {
     case LockKind::Ice:
         DrawRectangleRounded({r.x - 3, r.y - 3, r.width + 6, r.height + 6}, 0.22f, 6, Color{40, 96, 130, 255});
-        DrawRectangleRounded(r, 0.22f, 6, Color{150, 214, 245, 255});
+        DrawRectangleRounded(r, 0.22f, 8, Color{74, 146, 196, 255});
+        glow(g, c, 34, Color{196, 238, 255, 150});
         draw_loot_content(game, f, c);
-        DrawRectangleRounded(r, 0.22f, 6, Color{185, 232, 255, 120});
+        DrawRectangleRounded(r, 0.22f, 8, Color{170, 226, 255, 54});
         begin_scissor(r.x, r.y, r.width, r.height);
         line({r.x, r.y + r.height * 0.55f}, {r.x + r.width * 0.55f, r.y}, 7.0f, Color{255, 255, 255, 70});
         line({r.x + r.width * 0.35f, r.y + r.height}, {r.x + r.width, r.y + r.height * 0.3f}, 4.0f,
@@ -1661,12 +1702,9 @@ void draw_loot(Game& game, const Loot& f) {
             float y = r.y + r.height * static_cast<float>(k) / 4.0f;
             DrawLineEx({r.x, y}, {r.x + r.width, y}, 2.0f, darken(wood, 0.4f));
         }
-        Rectangle win{c.x - 22, c.y - 22, 44, 44};
+        Rectangle win{c.x - 23, c.y - 23, 46, 46};
         DrawRectangleRec(win, Color{40, 26, 14, 255});
         draw_loot_content(game, f, c);
-        line({r.x + 4, r.y + 4}, {win.x, win.y}, 6.0f, darken(wood, 0.2f));
-        line({r.x + r.width - 4, r.y + r.height - 4}, {win.x + win.width, win.y + win.height}, 6.0f,
-             darken(wood, 0.2f));
         DrawRectangleLinesEx(win, 3.0f, darken(wood, 0.5f));
         for (Vec2 k : {Vec2{r.x, r.y}, Vec2{r.x + r.width - 12, r.y}, Vec2{r.x, r.y + r.height - 12},
                        Vec2{r.x + r.width - 12, r.y + r.height - 12}}) {
@@ -1687,7 +1725,7 @@ void draw_loot(Game& game, const Loot& f) {
             }
         }
         DrawRectangleRounded({c.x - 23, c.y - 20, 46, 44}, 0.5f, 6, Color{36, 32, 30, 255});
-        draw_loot_content(game, f, c + Vec2{0, 2});
+        draw_loot_content(game, f, c + Vec2{0, 1});
         DrawRectangleRoundedLinesEx({c.x - 23, c.y - 20, 46, 44}, 0.5f, 6, 3.0f, darken(st, 0.5f));
         break;
     }
@@ -1703,35 +1741,47 @@ void draw_loot(Game& game, const Loot& f) {
         }
         DrawRectangleRec({r.x - 3, r.y - 3, r.width + 6, 9}, iron);
         DrawRectangleRec({r.x - 3, r.y + r.height - 6, r.width + 6, 9}, iron);
-        DrawRectangleRounded({c.x - 7, c.y + 10, 14, 14}, 0.3f, 4, Color{200, 160, 50, 255});
+        ui::icon(g, Icon::Lock, {c.x, r.y + r.height - 3}, 10, Color{255, 206, 84, 255});
         break;
     }
     case LockKind::Crystal: {
         Color cr = accent;
-        DrawPoly(c.to_raylib(), 6, half + 6, 0, darken(cr, 0.6f));
-        DrawPoly(c.to_raylib(), 6, half + 3, 0, cr);
+        fill_ngon(c, 6, half + 7, 30, darken(cr, 0.7f));
+        fill_ngon(c, 6, half + 3, 30, darken(cr, 0.36f));
+        glow(g, c, 34, with_alpha(brighten(cr, 0.4f), 0.7f));
         draw_loot_content(game, f, c);
-        DrawPoly(c.to_raylib(), 6, half + 3, 0, with_alpha(brighten(cr, 0.2f), 0.45f));
-        tri(c + Vec2{-half * 0.5f, -half * 0.8f}, c + Vec2{0, -half * 0.95f}, c + Vec2{-half * 0.2f, -half * 0.2f},
-            Color{255, 255, 255, 90});
+        fill_ngon(c, 6, half + 3, 30, with_alpha(brighten(cr, 0.3f), 0.2f));
+        Vec2 a = c + Vec2{0, -half - 3}, b = c + Vec2{-(half + 3) * 0.866f, -(half + 3) * 0.5f};
+        fill_poly(std::array{a, b, b + Vec2{9, 8}, a + Vec2{0, 11}}, Color{255, 255, 255, 120});
+        fill_poly(std::array{b, b + Vec2{0, half + 3}, b + Vec2{8, half - 2}, b + Vec2{9, 8}},
+                  Color{255, 255, 255, 60});
         break;
     }
     }
 
-    float crack_half = f.lock == LockKind::Crystal ? half * 0.8f : half;
-    Rng crack{static_cast<uint64_t>(f.seed * 1000.0f) + 3};
-    int cracks = static_cast<int>((1.0f - ratio) * 9.0f);
-    Color cc = light_cracks ? Color{255, 255, 255, 210} : Color{30, 22, 18, 230};
-    begin_scissor(r.x, r.y, r.width, r.height);
-    for (int k = 0; k < cracks; ++k) {
-        Vec2 p = c + Vec2{crack.uniform(-crack_half, crack_half) * 0.6f, crack.uniform(-crack_half, crack_half) * 0.6f};
-        for (int sgm = 0; sgm < 3; ++sgm) {
-            Vec2 q = p + Vec2{crack.uniform(-16, 16), crack.uniform(-16, 16)};
-            line(p, q, 2.2f, cc);
-            p = q;
+    // Damage spreads as fractures from one point of impact out to the rim.
+    int rays = f.lock == LockKind::Cage ? 0 : static_cast<int>(std::ceil((1.0f - ratio) * 6.0f));
+    if (rays > 0) {
+        Rng crack{static_cast<uint64_t>(f.seed * 1000.0f) + 3};
+        Color dark = light_cracks ? Color{20, 70, 110, 150} : Color{24, 16, 14, 255};
+        Color lit = light_cracks ? WHITE : with_alpha(WHITE, 0.25f);
+        Vec2 hit = c + Vec2{crack.uniform(-9, 9), crack.uniform(-16, -6)};
+        float reach = f.lock == LockKind::Crystal ? half * 0.86f : half * 1.4f;
+        float turn = crack.uniform(0, 2 * PI);
+        begin_scissor(r.x, r.y, r.width, r.height);
+        for (int k = 0; k < rays; ++k) {
+            float a = turn + static_cast<float>(k) * 2.4f;
+            std::array<Vec2, 4> q{hit};
+            std::array<float, 4> w{4.2f, 3.2f, 2.2f, 0.8f}, thin{1.6f, 1.2f, 0.9f, 0.4f};
+            for (size_t j = 1; j < q.size(); ++j) {
+                float b = a + crack.uniform(-0.5f, 0.5f);
+                q[j] = q[j - 1] + Vec2{std::cos(b), std::sin(b)} * (reach / 3.0f);
+            }
+            band(q, w, dark);
+            band(q, thin, lit);
         }
+        EndScissorMode();
     }
-    EndScissorMode();
     if (f.hit_flash > 0.0f) DrawRectangleRounded(r, 0.22f, 6, Color{255, 255, 255, 80});
     bar({r.x + 4, r.y + r.height + 6, r.width - 8, 8}, ratio, brighten(accent, 0.2f), Color{0, 0, 0, 150});
     if (f.kind == LootKind::Soldiers || f.kind == LootKind::Coins || f.kind == LootKind::Gems) {
@@ -2216,7 +2266,7 @@ void draw_shells(Game& game, const Run& run) {
         } else if (s.frost) {
             float h = std::sin(k * PI) * 110.0f;
             ellipse(g, ground, 8, 4, Color{0, 0, 0, 70});
-            DrawPoly((ground + Vec2{0, -h}).to_raylib(), 6, 9, k * 360.0f, Color{140, 232, 255, 255});
+            fill_ngon((ground + Vec2{0, -h}), 6, 9, k * 360.0f, Color{140, 232, 255, 255});
             disc(g, ground + Vec2{0, -h}, 4.5f, WHITE);
         } else if (s.grenade) {
             float h = std::sin(k * PI) * 90.0f;

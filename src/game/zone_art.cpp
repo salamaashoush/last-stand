@@ -147,13 +147,18 @@ void draw_stage_zones(Game& game, const Run& run) {
         case ZoneKind::Vortex: {
             float fade = std::min(1.0f, z.timer / 0.6f);
             disc(g, p, r * 0.7f, with_alpha(Color{14, 4, 30, 255}, 0.85f * fade));
-            for (int arm = 0; arm < 4; ++arm)
-                for (int k = 0; k < 13; ++k) {
-                    float u = fi(k) / 13.0f;
-                    disc(g, p + polar(fi(arm) * PI * 0.5f - t * 4.0f + u * 3.4f, r * (1.0f - u * 0.86f)),
-                         (1 - u) * 8 + 2,
-                         with_alpha(mix(Color{150, 70, 255, 255}, Color{240, 200, 255, 255}, u), 0.8f * fade));
+            for (int arm = 0; arm < 4; ++arm) {
+                std::array<Vec2, 20> q{};
+                std::array<float, 20> w{};
+                for (size_t k = 0; k < q.size(); ++k) {
+                    float u = static_cast<float>(k) / 19.0f;
+                    q[k] = p + polar(fi(arm) * PI * 0.5f - t * 4.0f + u * 3.4f, r * (1.0f - u * 0.86f));
+                    w[k] = 2.0f + 17.0f * std::sin(u * PI) * (1.0f - u * 0.5f);
                 }
+                Color c = arm % 2 ? Color{190, 120, 255, 255} : Color{140, 70, 246, 255};
+                band(q, w, with_alpha(c, 0.9f * fade));
+            }
+            disc(g, p, r * 0.12f, with_alpha(WHITE, 0.8f * fade));
             break;
         }
         case ZoneKind::TidePool: {
@@ -255,11 +260,19 @@ void draw_stage_zones(Game& game, const Run& run) {
         case ZoneKind::RiftPortal: {
             float w = r * 0.62f, h = r * 1.05f;
             ellipse(g, p + Vec2{0, h * 0.9f}, w * 1.1f, 11, Color{0, 0, 0, 110});
-            for (int k = 0; k < 22; ++k) {
-                float a = fi(k) * 2 * PI / 22 + t * 1.6f;
-                float j = 1.0f + 0.13f * std::sin(t * 7 + fi(k) * 1.9f);
-                disc(g, p + Vec2{std::cos(a) * w * j, std::sin(a) * h * j}, 7,
-                     k % 2 ? Color{236, 110, 255, 255} : Color{255, 206, 110, 255});
+            // Two tongues of light chase each other round the rim.
+            ellipse(g, p, w * 1.12f, h * 1.07f, Color{92, 26, 140, 255});
+            for (int arm = 0; arm < 2; ++arm) {
+                std::array<Vec2, 18> q{};
+                std::array<float, 18> wide{};
+                for (size_t k = 0; k < q.size(); ++k) {
+                    float u = static_cast<float>(k) / static_cast<float>(q.size() - 1);
+                    float a = t * 1.8f + fi(arm) * PI + u * 2.9f;
+                    q[k] = p + Vec2{std::cos(a) * w * 1.04f, std::sin(a) * h * 1.01f};
+                    wide[k] = 1.0f + 13.0f * u;
+                }
+                band(q, wide, arm ? Color{255, 206, 110, 255} : Color{236, 110, 255, 255});
+                disc(g, q.back(), wide.back() * 0.5f, arm ? Color{255, 206, 110, 255} : Color{236, 110, 255, 255});
             }
             ellipse(g, p, w * 0.95f, h * 0.95f, Color{18, 4, 40, 255});
             for (int k = 0; k < 14; ++k) {
@@ -276,9 +289,13 @@ void draw_stage_zones(Game& game, const Run& run) {
                 float a = fi(k) * 2.4f, d = r * std::sqrt(fi(k) / 11.0f) * 0.88f;
                 Vec2 q = p + Vec2{std::cos(a) * d, std::sin(a) * d * 0.6f};
                 float s = (13 + 5 * std::sin(t * 13 + fi(k) * 2)) * fade;
-                fill_tri(q + Vec2{-s * 0.6f, 4}, q + Vec2{s * 0.6f, 4},
-                         q + Vec2{std::sin(t * 9 + fi(k)) * 4, -s * 1.7f}, Color{255, 92, 60, 230});
-                fill_tri(q + Vec2{-s * 0.32f, 4}, q + Vec2{s * 0.32f, 4}, q + Vec2{0, -s}, Color{255, 220, 120, 245});
+                float lean = std::sin(t * 9 + fi(k)) * 4;
+                for (auto [z, col] :
+                     {std::pair{1.0f, Color{255, 92, 44, 235}}, std::pair{0.58f, Color{255, 222, 120, 250}}}) {
+                    disc(g, q, s * 0.5f * z, col);
+                    fill_tri(q + Vec2{-s * 0.5f * z, -s * 0.06f}, q + Vec2{s * 0.5f * z, -s * 0.06f},
+                             q + Vec2{lean * z, -s * 1.7f * z}, col);
+                }
             }
             break;
         }

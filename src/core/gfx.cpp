@@ -132,30 +132,121 @@ void ring(const Gfx& g, Vec2 p, float r, Color c) {
     quad(g.atlas, g.ring_rect, p, r, r, c);
 }
 
+namespace {
+
+float g_canvas_scale = 1.0f;
+
+float fade_width() {
+    return 1.1f / g_canvas_scale;
+}
+
+struct ShapeQuads {
+    float u, v;
+    ShapeQuads() {
+        // Drawn as textured quads: switching to raylib's line or triangle mode would split the
+        // batch every time a sprite mixes strokes with discs.
+        Texture2D t = GetShapesTexture();
+        Rectangle s = GetShapesTextureRectangle();
+        u = (s.x + s.width * 0.5f) / static_cast<float>(t.width);
+        v = (s.y + s.height * 0.5f) / static_cast<float>(t.height);
+        rlSetTexture(t.id);
+        rlBegin(RL_QUADS);
+    }
+    ~ShapeQuads() {
+        rlEnd();
+        rlSetTexture(0);
+    }
+    ShapeQuads(const ShapeQuads&) = delete;
+    ShapeQuads& operator=(const ShapeQuads&) = delete;
+
+    void put(const std::array<Vec2, 4>& p, const std::array<Color, 4>& c) const {
+        float turn = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x) +
+                     (p[2].x - p[0].x) * (p[3].y - p[0].y) - (p[2].y - p[0].y) * (p[3].x - p[0].x);
+        for (size_t k = 0; k < 4; ++k) {
+            size_t q = turn > 0.0f ? 3 - k : k;
+            rlColor4ub(c[q].r, c[q].g, c[q].b, c[q].a);
+            rlTexCoord2f(u, v);
+            rlVertex2f(p[q].x, p[q].y);
+        }
+    }
+    void fade(Vec2 a, Vec2 b, Vec2 inside, Color c) const {
+        Vec2 d = b - a;
+        float len = d.length();
+        if (len < 0.001f) return;
+        float w = fade_width();
+        Vec2 n{-d.y / len * w, d.x / len * w};
+        if (n.dot(inside - a) > 0.0f) n = n * -1.0f;
+        Color out{c.r, c.g, c.b, 0};
+        put({a, b, b + n, a + n}, {c, c, out, out});
+    }
+};
+
+} // namespace
+
+void quad4(const std::array<Vec2, 4>& p, const std::array<Color, 4>& c) {
+    ShapeQuads{}.put(p, c);
+}
+
+void fade_edge(Vec2 a, Vec2 b, Vec2 inside, Color c) {
+    ShapeQuads{}.fade(a, b, inside, c);
+}
+
 void line(Vec2 a, Vec2 b, float w, Color c) {
-    // Drawn as a textured quad: raylib's own line switches primitive mode, which would split the
-    // batch every time a sprite mixes lines with discs.
     Vec2 d = b - a;
     float len = d.length();
     if (len < 0.001f || w <= 0.0f) return;
     Vec2 n{-d.y / len * w * 0.5f, d.x / len * w * 0.5f};
-    Texture2D t = GetShapesTexture();
-    Rectangle s = GetShapesTextureRectangle();
-    float u = (s.x + s.width * 0.5f) / static_cast<float>(t.width);
-    float v = (s.y + s.height * 0.5f) / static_cast<float>(t.height);
-    rlSetTexture(t.id);
-    rlBegin(RL_QUADS);
-    rlColor4ub(c.r, c.g, c.b, c.a);
-    for (Vec2 p : {a - n, a + n, b + n, b - n}) {
-        rlTexCoord2f(u, v);
-        rlVertex2f(p.x, p.y);
+    ShapeQuads q;
+    q.put({a - n, a + n, b + n, b - n}, {c, c, c, c});
+    q.fade(a + n, b + n, a, c);
+    q.fade(a - n, b - n, a, c);
+}
+
+void fill_poly(std::span<const Vec2> p, Color c) {
+    if (p.size() < 3) return;
+    Vec2 m{};
+    for (Vec2 v : p) m += v * (1.0f / static_cast<float>(p.size()));
+    ShapeQuads q;
+    for (size_t k = 1; k + 1 < p.size(); k += 2) {
+        Vec2 last = k + 2 < p.size() ? p[k + 2] : p[k + 1];
+        q.put({p[0], p[k], p[k + 1], last}, {c, c, c, c});
     }
-    rlEnd();
-    rlSetTexture(0);
+    for (size_t k = 0; k < p.size(); ++k) q.fade(p[k], p[(k + 1) % p.size()], m, c);
+}
+
+void fill_ngon(Vec2 c, int n, float r, float turn_deg, Color col) {
+    std::array<Vec2, 16> p{};
+    n = std::clamp(n, 3, 16);
+    for (int k = 0; k < n; ++k) {
+        float a = turn_deg * DEG2RAD + static_cast<float>(k) * 2.0f * PI / static_cast<float>(n);
+        p[static_cast<size_t>(k)] = c + Vec2{std::cos(a), std::sin(a)} * r;
+    }
+    fill_poly(std::span(p).first(static_cast<size_t>(n)), col);
+}
+
+void taper(const Gfx& g, Vec2 a, Vec2 b, float wa, float wb, Color c) {
+    Vec2 d = (b - a).normalized(), n{-d.y * 0.5f, d.x * 0.5f};
+    if (a.distance_to(b) > 0.01f) fill_poly(std::array{a + n * wa, b + n * wb, b - n * wb, a - n * wa}, c);
+    disc(g, a, wa * 0.5f, c);
+    disc(g, b, wb * 0.5f, c);
+}
+
+void band(std::span<const Vec2> p, std::span<const float> w, Color c) {
+    if (p.size() < 2 || w.size() < p.size()) return;
+    auto side = [&](size_t k) {
+        Vec2 d = (p[std::min(k + 1, p.size() - 1)] - p[k == 0 ? 0 : k - 1]).normalized();
+        return Vec2{-d.y, d.x} * (w[k] * 0.5f);
+    };
+    ShapeQuads q;
+    for (size_t k = 0; k + 1 < p.size(); ++k) {
+        Vec2 a = side(k), b = side(k + 1);
+        q.put({p[k] + a, p[k + 1] + b, p[k + 1] - b, p[k] - a}, {c, c, c, c});
+        q.fade(p[k] + a, p[k + 1] + b, p[k], c);
+        q.fade(p[k] - a, p[k + 1] - b, p[k], c);
+    }
 }
 
 namespace {
-float g_canvas_scale = 1.0f;
 
 void begin_base_camera() {
     Camera2D base{};
