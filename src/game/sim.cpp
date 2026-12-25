@@ -123,7 +123,8 @@ struct Grid {
     }
 };
 
-Grid g_grid;
+// Per thread, like every other scratch buffer here: the probe runs many fights side by side.
+thread_local Grid g_grid;
 
 struct Ctx {
     Game& game;
@@ -570,7 +571,7 @@ void damage_enemy(Ctx& c, int idx, float dmg, bool crit, bool status, float knoc
         float excess = -e.hp;
         Vec2 at = e.pos;
         kill_enemy(c, idx);
-        static int depth = 0;
+        thread_local int depth = 0;
         if (c.run.has_relic(RelicId::Overkill) && depth < 6 && excess > 1.0f) {
             int next = nearest_enemy(c.run, at, 140.0f, idx);
             if (next >= 0) {
@@ -1408,7 +1409,7 @@ void fire_squad(Ctx& c, float dt) {
     float crit_chance = std::min(0.95f, run.stats.crit_chance + formation_crit_bonus(run.formation) +
                                             (run.frenzy_t > 0.0f ? 0.20f : 0.0f));
 
-    static std::vector<int> front;
+    thread_local std::vector<int> front;
     front.clear();
     for (int i = 0; i < static_cast<int>(run.enemies.size()); ++i) {
         const auto& e = run.enemies[static_cast<size_t>(i)];

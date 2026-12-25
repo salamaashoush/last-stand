@@ -20,7 +20,7 @@ setup:
 
 # Everything a commit must pass
 [group('start here')]
-ready: format-check rules tidy sanitize
+ready: format-check rules tidy sanitize probe
     @echo "ready to commit"
 
 # Build one preset: debug, release, sanitize or web
@@ -64,21 +64,17 @@ probe: (build "release")
 sim runs="24" seed="1" difficulty="1": (build "release")
     LS_HEADLESS={{ runs }} LS_SEED={{ seed }} LS_DIFFICULTY={{ difficulty }} ./build/release/LastStand
 
-# Tests, probe and full autopilot runs under the address and undefined-behaviour sanitizers
+# Tests and full autopilot runs under the address and undefined-behaviour sanitizers
 [group('check')]
 sanitize: (build "sanitize") sanitized-runs
 
 [parallel]
 [private]
-sanitized-runs: sanitized-tests sanitized-probe sanitized-sim
+sanitized-runs: sanitized-tests sanitized-sim
 
 [private]
 sanitized-tests:
     ctest --preset sanitize
-
-[private]
-sanitized-probe:
-    LS_PROBE=1 ./build/sanitize/LastStand
 
 [private]
 sanitized-sim:
