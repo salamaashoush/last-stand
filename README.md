@@ -5,7 +5,7 @@ screen. Charge gates and pass under the right one, crack open supply drops, buil
 one of two paths, pair cards into evolutions, unleash family hero powers (**Omar, Ali & Dad Salama**),
 and fight through a **20-stage campaign** plus infinite **Endless Mode**.
 
-Built in C++23 on raylib 6.2, playable on desktop and heavily optimized for mobile browsers (touch,
+Built in C++26 on raylib 6.2, playable on desktop and heavily optimized for mobile browsers (touch,
 mouse, or keyboard).
 
 [**Play in the browser**](https://salamaashoush.github.io/last-stand/)
@@ -99,7 +99,7 @@ Everything works with touch, mouse, or keyboard:
 
 ## Building
 
-Needs a C++23 compiler (Clang 17+, GCC 13+) and CMake 3.25+. raylib, nlohmann/json and Catch2 are
+Needs a C++26 compiler (Clang 18+, GCC 14+) and CMake 3.30+. raylib, nlohmann/json and Catch2 are
 fetched by CPM. On Linux, raylib also needs `libgl-dev libx11-dev libxrandr-dev libxinerama-dev
 libxcursor-dev libxi-dev`.
 
@@ -124,6 +124,9 @@ Built-in modes make balancing and visual checks fast without playing by hand:
   `LS_SHOT_EVERY=<seconds>`, `LS_SPEED=<n>` and `LS_WAVE=<n>` to capture gameplay. `LS_PERF=1` logs
   frame times.
 - `LS_GALLERY=<dir>`: Renders every screen and asset sheet to PNG. `LS_PAGES="10 53"` picks pages.
+- `LS_SPRITES=1`: Draws creatures, soldiers and icons from the sprite cache on desktop, as browsers
+  always do. In a browser, `LS_` switches go in the address, for example `?LS_AUTOPILOT=1&LS_STAGE=9`,
+  and `LS_NOSPRITES=1` turns the cache off.
 - `LS_CLOSEUP=<group>` with `LS_GALLERY`: Renders each asset of a group alone and enlarged. Groups:
   `icon`, `ui`, `card`, `relic`, `enemy`, `enemyfx`, `hostile`, `boss`, `bossrage`, `miniboss`, `soldier`,
   `shot`, `turret`, `gate`, `loot`, `kid`, `zone`.

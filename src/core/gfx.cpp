@@ -255,6 +255,21 @@ void begin_base_camera() {
 }
 } // namespace
 
+RenderTexture2D load_target(int w, int h) {
+    RenderTexture2D t{};
+    t.id = rlLoadFramebuffer();
+    if (t.id == 0) return LoadRenderTexture(w, h);
+    rlEnableFramebuffer(t.id);
+    t.texture.id = rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    t.texture.width = w;
+    t.texture.height = h;
+    t.texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    t.texture.mipmaps = 1;
+    rlFramebufferAttach(t.id, t.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+    rlDisableFramebuffer();
+    return t;
+}
+
 void begin_canvas(const RenderTexture2D& target, float scale) {
     g_canvas_scale = scale;
     BeginTextureMode(target);

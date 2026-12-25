@@ -1,4 +1,5 @@
 #include "core/game.hpp"
+#include "core/sprite_cache.hpp"
 #include "core/ui_kit.hpp"
 #include "game/ability_art.hpp"
 #include "game/boss_patterns.hpp"
@@ -246,10 +247,17 @@ void render_closeups(Game& game, const char* dir, const char* group) {
     game.request = {4, false, DifficultyMode::Veteran};
     start_run(game);
     game.time = 1.3f;
-    RenderTexture2D target = LoadRenderTexture(TILE, TILE);
+    RenderTexture2D target = load_target(TILE, TILE);
     for (const auto& c : closeups(game, group)) {
         game.input = {};
         game.input.pos = {-1000, -1000};
+        if (sprites().enabled) {
+            // Ask for the sprites, then let every one of them be painted before the real picture.
+            begin_canvas(target, 1.0f);
+            c.draw({c.half, c.half});
+            end_canvas();
+            for (int k = 0; k < 8; ++k) sprites().begin_frame(game.gfx, game.canvas_scale);
+        }
         // The zoom goes in as the canvas scale, so scissors and cameras inside the art follow it.
         begin_canvas(target, static_cast<float>(TILE) * 0.5f / c.half);
         ClearBackground(Color{104, 112, 130, 255});

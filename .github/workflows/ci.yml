@@ -24,10 +24,10 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
+          sudo apt-get install -y g++-14 libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+        run: cmake -B build -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
 
       - name: Build
         run: cmake --build build -j$(nproc)
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install clang-format
-        run: pip install clang-format==23.1.5
+        run: pip install clang-format==23.1.8
 
       - name: Check formatting
         run: find src tests -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
@@ -56,10 +56,10 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-tidy libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
+          sudo apt-get install -y g++-14 clang-tidy libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug
+        run: cmake -B build -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_BUILD_TYPE=Debug
 
       - name: Build
         run: cmake --build build -j$(nproc)
@@ -89,6 +89,7 @@ jobs:
           cp build-web/LastStand.wasm _site/
           cp build-web/LastStand.data _site/
           cp build-web/manifest.webmanifest build-web/icon-192.png build-web/icon-512.png _site/
+          cp -r build-web/music _site/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

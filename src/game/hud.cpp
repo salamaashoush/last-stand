@@ -1,4 +1,5 @@
 #include "core/game.hpp"
+#include "core/sprite_cache.hpp"
 #include "core/ui_kit.hpp"
 #include "game/boss_patterns.hpp"
 #include "game/card_art.hpp"
@@ -64,7 +65,18 @@ void socket(Game& game, Vec2 c, float r, CardId id, int level, bool empty_abilit
     fill_ngon(c, 6, r * 0.86f, 30, darken(face, 0.35f));
     fill_ngon((c + Vec2{0, -r * 0.05f}), 6, r * 0.74f, 30, face);
     if (!filled) return;
-    draw_card_icon(game, id, c, r * 0.52f);
+    if (r <= 40.0f) {
+        const auto* s = sprites().get(sprite_key(4, id, r), r * 0.72f, [&game, id, r](Vec2 at) {
+            draw_card_icon(game, id, at, r * 0.52f);
+            return SpriteCache::Mark{};
+        });
+        if (s)
+            sprites().stamp(*s, c);
+        else
+            draw_card_icon(game, id, c, r * 0.52f);
+    } else {
+        draw_card_icon(game, id, c, r * 0.52f);
+    }
     if (evo || card_def(id).max_level == 0) return;
     int n = std::min(level, 8);
     for (int k = 0; k < n; ++k) {

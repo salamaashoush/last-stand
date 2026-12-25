@@ -1,5 +1,6 @@
 #include "game/render.hpp"
 #include "core/game.hpp"
+#include "core/sprite_cache.hpp"
 #include "core/ui_kit.hpp"
 #include "game/ability_art.hpp"
 #include "game/boss_art.hpp"
@@ -232,6 +233,54 @@ void draw_barrel(const Gfx& g, Vec2 p, float r, float flash, float hp_ratio, flo
                              Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 150)});
 }
 
+constexpr Vec2 CREATURE_MID{0.0f, -0.28f};
+
+// How a creature's movement is sampled. A gait that is one clean cycle loops; where several
+// rhythms overlap no loop length fits them all, so those play forward and back, which has no seam.
+struct Gait {
+    float period;
+    bool loop;
+};
+Gait gait_of(EnemyType t) {
+    switch (t) {
+    case EnemyType::Walker:
+    case EnemyType::Brute:
+    case EnemyType::Shielder:
+        return {2.0f * PI / 9.0f, true};
+    case EnemyType::Runner:
+        return {4.0f * PI / 17.0f, true};
+    case EnemyType::Berserker:
+        return {0.42f, false};
+    default:
+        return {0.9f, false};
+    }
+}
+
+const SpriteCache::Sprite* creature_sprite(const Gfx& g, EnemyType type, float r, float anim, Color body, int variant,
+                                           float rage, bool frozen, int dress) {
+    constexpr int FRAMES = 8;
+    if (!sprites().enabled || r > 62.0f) return nullptr;
+    float size = base_stats(type).radius * 1.2f; // painted once at its usual size, elites are stamped larger
+    Gait gait = gait_of(type);
+    float u = std::fmod(anim / gait.period, gait.loop ? 1.0f : 2.0f);
+    if (u > 1.0f) u = 2.0f - u;
+    int frame = frozen ? 0 : std::min(FRAMES - 1, static_cast<int>(u * FRAMES));
+    int look = type == EnemyType::Walker ? variant % 6 : 0;
+    int fury = static_cast<int>(rage * 2.0f + 0.5f);
+    // Wide-winged and tall creatures need more room than their body suggests.
+    float half =
+        size * (type == EnemyType::Flyer || type == EnemyType::Warlord || type == EnemyType::Berserker ? 2.0f : 1.62f);
+    return sprites().get(sprite_key(3, type, look, frame, fury, key_color(body), dress + 1, frozen), half,
+                         [&g, type, size, body, look, fury, frozen, dress, frame, gait](Vec2 at) {
+                             float t = (static_cast<float>(frame) + 0.5f) / FRAMES * gait.period;
+                             Vec2 p = at - CREATURE_MID * size;
+                             MonsterHead h = draw_creature(
+                                 g, {type, p, size, t, t, body, look, 0.0f, static_cast<float>(fury) * 0.5f, frozen});
+                             if (dress >= 0) draw_dress(g, dress, h.at, h.r, h.r, t, false);
+                             return SpriteCache::Mark{h.at - p, h.r};
+                         });
+}
+
 // A jagged crystal grown around whatever got caught, thicker at the foot.
 void draw_ice(const Gfx& g, Vec2 p, float r) {
     static constexpr std::array<std::pair<float, float>, 9> rim{{{-0.5f, -1.32f},
@@ -298,11 +347,21 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
     // Upright figures fill less of their collision circle than the old round bodies did.
     float figure =
         type == EnemyType::Exploder || type == EnemyType::Juggernaut || type == EnemyType::Splitter ? 1.05f : 1.2f;
-    MonsterHead head = draw_creature(g, {type, p, r * figure, anim, time, base, variant, hurt, rage_k, frozen});
+    bool bare_headed = type == EnemyType::Walker || type == EnemyType::Runner || type == EnemyType::Splitter;
+    bool dressed = biome >= 0 && bare_headed && !armored;
+    MonsterHead head{};
+    if (const auto* s =
+            creature_sprite(g, type, r * figure, anim, base, variant, rage_k, frozen, dressed ? biome : -1)) {
+        float k = r * figure / (base_stats(type).radius * 1.2f);
+        Vec2 at = p - Vec2{0, hurt * r * figure * 0.05f};
+        sprites().stamp(*s, at + CREATURE_MID * (r * figure), k);
+        head = {at + s->mark * k, s->mark_r * k};
+    } else {
+        head = draw_creature(g, {type, p, r * figure, anim, time, base, variant, hurt, rage_k, frozen});
+        if (dressed) draw_dress(g, biome, head.at, head.r, head.r, time, false);
+    }
     Vec2 c = p;
     float ow = std::max(2.0f, r * 0.1f);
-    bool bare_headed = type == EnemyType::Walker || type == EnemyType::Runner || type == EnemyType::Splitter;
-    if (biome >= 0 && bare_headed && !armored) draw_dress(g, biome, head.at, head.r, head.r, time, false);
     float crown_y = 1.02f;
     if (armored && type != EnemyType::Juggernaut && type != EnemyType::Shielder && type != EnemyType::Warlord) {
         // Riveted half-helm, worn high enough to leave the face showing.
@@ -686,7 +745,23 @@ void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, 
 }
 
 void draw_soldier(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, float time, int biome, int level) {
-    draw_trooper(g, p, recoil, u, scale, time, biome, level);
+    const SpriteCache::Sprite* s = nullptr;
+    constexpr Vec2 MID{1.5f, -6.0f}; // the gun makes a soldier taller than its feet suggest
+    if (scale <= 2.0f) {
+        int tier = level >= 8 ? 8 : level >= 5 ? 5 : 1, kick = static_cast<int>(recoil * 3.0f + 0.5f);
+        int frame = static_cast<int>(time * 8.0f + p.x * 0.05f) & 3;
+        s = sprites().get(sprite_key(2, u, tier, biome + 1, kick, frame), 24.0f * SOLDIER_SCALE,
+                          [&g, u, tier, biome, kick, frame, MID](Vec2 at) {
+                              draw_trooper(g, at - MID * SOLDIER_SCALE, static_cast<float>(kick) / 3.0f, u,
+                                           SOLDIER_SCALE, static_cast<float>(frame) * 0.125f, biome, tier);
+                              return SpriteCache::Mark{};
+                          });
+    }
+    if (s) {
+        sprites().stamp(*s, p + MID * scale, scale / SOLDIER_SCALE);
+    } else {
+        draw_trooper(g, p, recoil, u, scale, time, biome, level);
+    }
     if (recoil > 0.35f) draw_muzzle(g, p + muzzle_offset(static_cast<int>(u), scale), u, recoil, scale, time);
 }
 
@@ -1993,7 +2068,7 @@ void build_ground(Game& game, const Theme& th) {
         }
         if (slot->key == -1) {
             // Full VIRTUAL_H height so menu/armory/results backdrops have zero seam below WALL_TOP.
-            slot->tex = LoadRenderTexture(VIRTUAL_W, VIRTUAL_H);
+            slot->tex = load_target(VIRTUAL_W, VIRTUAL_H);
             SetTextureFilter(slot->tex.texture, TEXTURE_FILTER_BILINEAR);
         }
         slot->key = th.key;

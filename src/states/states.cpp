@@ -246,7 +246,7 @@ bool paint_next_thumb(Game& game) {
     for (int s = 1; s <= MAX_STAGE; ++s) {
         auto& t = g_thumbs[static_cast<size_t>(s)];
         if (t.ready) continue;
-        t.tex = LoadRenderTexture(THUMB, THUMB);
+        t.tex = load_target(THUMB, THUMB);
         SetTextureFilter(t.tex.texture, TEXTURE_FILTER_BILINEAR);
         Camera2D cam{};
         cam.zoom = static_cast<float>(THUMB) / VIRTUAL_W;
@@ -849,7 +849,7 @@ void PlayingState::update(Game& game, float dt) {
 void PlayingState::render(Game& game) {
     if (!game.run) return;
     render_world(game);
-    game.bloom.apply(game.canvas, game.canvas_scale, game.touch_ui);
+    if (game.relief == 0) game.bloom.apply(game.canvas, game.canvas_scale, game.touch_ui);
     render_hud(game);
 }
 

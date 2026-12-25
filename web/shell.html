@@ -114,6 +114,13 @@
                 Module.setStatus(left ? 'Preparing... (' + (this.totalDependencies - left) + '/' + this.totalDependencies + ')' : '');
             }
         };
+        // ?LS_AUTOPILOT=1&LS_STAGE=9 sets the same development switches the desktop build reads
+        // from its environment.
+        Module.preRun = [function() {
+            new URLSearchParams(location.search).forEach(function(value, key) {
+                if (key.indexOf('LS_') === 0) ENV[key] = value;
+            });
+        }];
         Module.setStatus('Downloading...');
         window.onerror = function() { Module.setStatus('Something went wrong. Reload to try again.'); };
 

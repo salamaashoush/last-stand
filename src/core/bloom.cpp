@@ -6,14 +6,6 @@ namespace ls {
 
 namespace {
 
-#ifdef __EMSCRIPTEN__
-constexpr const char* HEAD = "#version 100\nprecision mediump float;\nvarying vec2 fragTexCoord;\n"
-                             "#define TEX texture2D\n#define OUT gl_FragColor\n";
-#else
-constexpr const char* HEAD = "#version 330\nin vec2 fragTexCoord;\nout vec4 finalColor;\n"
-                             "#define TEX texture\n#define OUT finalColor\n";
-#endif
-
 // Weighting by saturation as well as peak keeps snow and sand from glowing like muzzle fire.
 constexpr const char* BRIGHT = R"(
 uniform sampler2D texture0;
@@ -52,13 +44,13 @@ void copy(const Texture2D& src, const RenderTexture2D& dst) {
 void Bloom::apply(const RenderTexture2D& canvas, float canvas_scale, bool touch) {
     if (!tried_) {
         tried_ = true;
-        bright_ = LoadShaderFromMemory(nullptr, TextFormat("%s%s", HEAD, BRIGHT));
-        blur_ = LoadShaderFromMemory(nullptr, TextFormat("%s%s", HEAD, BLUR));
+        bright_ = LoadShaderFromMemory(nullptr, TextFormat("%s%s", SHADER_HEAD, BRIGHT));
+        blur_ = LoadShaderFromMemory(nullptr, TextFormat("%s%s", SHADER_HEAD, BLUR));
         ok_ = IsShaderValid(bright_) && IsShaderValid(blur_);
         if (ok_) {
             dir_loc_ = GetShaderLocation(blur_, "dir");
-            a_ = LoadRenderTexture(BW, BH);
-            b_ = LoadRenderTexture(BW, BH);
+            a_ = load_target(BW, BH);
+            b_ = load_target(BW, BH);
             for (auto* t : {&a_, &b_}) {
                 SetTextureFilter(t->texture, TEXTURE_FILTER_BILINEAR);
                 SetTextureWrap(t->texture, TEXTURE_WRAP_CLAMP);

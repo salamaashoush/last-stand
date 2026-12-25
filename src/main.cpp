@@ -1,4 +1,5 @@
 #include "core/game.hpp"
+#include "core/sprite_cache.hpp"
 #include "game/autopilot.hpp"
 #include "game/probe.hpp"
 #include "game/render.hpp"
@@ -76,11 +77,49 @@ void fit_canvas() {
     int h = static_cast<int>(EM_ASM_DOUBLE({ return Module.canvas.getBoundingClientRect().height; }) * dpr);
     if (w > 0 && h > 0 && (w != GetScreenWidth() || h != GetScreenHeight())) SetWindowSize(w, h);
 }
+
+// Gives up some polish when frames keep arriving late. A page cannot ask how fast the GPU is, only
+// notice that it is not keeping up.
+void ease_off(ls::Game& game, double interval) {
+    constexpr int WINDOW = 90;
+    constexpr double LATE = 1.0 / 45.0;
+    static double sum = 0.0, at_first = 0.0;
+    static int n = 0, late = 0, bad_windows = 0;
+    static bool settled = false;
+    if (settled || interval > 0.25) return; // a gap that long is a hidden tab
+    sum += interval;
+    late += interval > LATE ? 1 : 0;
+    if (++n < WINDOW) return;
+    double mean = sum / n;
+    bad_windows = late > WINDOW / 2 ? bad_windows + 1 : 0;
+    sum = 0.0;
+    n = late = 0;
+    if (bad_windows < 2) return;
+    bad_windows = 0;
+    if (game.relief == 0) at_first = mean;
+    if (game.relief < 3) {
+        game.relief++;
+    } else {
+        // Nothing helped, so the browser is holding frames back, as phones do to save battery.
+        if (mean > at_first * 0.9) game.relief = 0;
+        settled = true;
+    }
+    TraceLog(LOG_INFO, "PERF frames at %.1fms, relief %d", mean * 1000.0, game.relief);
+}
 #endif
 
 void frame() {
     auto& game = *g_game;
 #ifdef __EMSCRIPTEN__
+    // A 120 Hz phone would otherwise draw everything twice for no visible gain.
+    static double due = 0.0;
+    double now = GetTime();
+    constexpr double STEP = 1.0 / ls::TARGET_FPS;
+    if (now < due - STEP * 0.25) return;
+    due = std::max(due + STEP, now);
+    static double last = now;
+    ease_off(game, now - last);
+    last = now;
     fit_canvas();
 #endif
     double frame_start = GetTime();
@@ -91,6 +130,7 @@ void frame() {
     game.update_music();
     game.states.update(game, dt);
 
+    ls::sprites().begin_frame(game.gfx, game.canvas_scale);
     ls::begin_canvas(game.canvas, game.canvas_scale);
     ClearBackground(BLACK);
     game.states.render(game);
@@ -103,7 +143,7 @@ void frame() {
     static RenderTexture2D blur{};
     if (letterboxed) {
         if (blur.id == 0) {
-            blur = LoadRenderTexture(18, 32);
+            blur = ls::load_target(18, 32);
             SetTextureFilter(blur.texture, TEXTURE_FILTER_BILINEAR);
         }
         BeginTextureMode(blur);
@@ -177,17 +217,26 @@ int main() {
     }
 #endif
     SetExitKey(KEY_NULL);
+#ifndef __EMSCRIPTEN__
+    // raylib paces frames by sleeping, and in a browser that sleep is a spin: it kept a core flat
+    // out between frames. There requestAnimationFrame already does the waiting.
     SetTargetFPS(ls::TARGET_FPS);
+#endif
     InitAudioDevice();
 
     auto game = std::make_unique<ls::Game>();
     g_game = game.get();
+    game->touch_ui = g_game_touch; // before the canvas, whose size depends on it
     game->size_canvas();
     game->gfx.init();
     game->sound.init();
     ls::load_assets(*game);
     game->load();
-    game->touch_ui = g_game_touch;
+#ifdef __EMSCRIPTEN__
+    ls::sprites().enabled = std::getenv("LS_NOSPRITES") == nullptr;
+#else
+    ls::sprites().enabled = std::getenv("LS_SPRITES") != nullptr; // to check the phone path on a desktop
+#endif
 
     game->states.register_state<ls::MenuState>();
     game->states.register_state<ls::PlayingState>();
@@ -228,6 +277,7 @@ int main() {
             UnloadImage(img);
         }
         ls::unload_ground();
+        ls::sprites().unload(game->gfx);
         game->bloom.unload();
         game->gfx.unload();
         UnloadRenderTexture(game->canvas);
@@ -245,6 +295,7 @@ int main() {
     game->save();
     ls::unload_ground();
     game->sound.cleanup();
+    ls::sprites().unload(game->gfx);
     game->bloom.unload();
     game->gfx.unload();
     UnloadRenderTexture(game->canvas);

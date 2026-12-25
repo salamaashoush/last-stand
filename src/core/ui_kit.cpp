@@ -1,5 +1,6 @@
 #include "core/ui_kit.hpp"
 #include "core/game.hpp"
+#include "core/sprite_cache.hpp"
 #include "game/pen.hpp"
 #include <array>
 #include <rlgl.h>
@@ -470,7 +471,8 @@ void paint_icon(const Brush& b, Icon i, Vec2 c, float r, Color t, float time) {
 
 } // namespace
 
-void icon(const Gfx& g, Icon i, Vec2 c, float r, Color t, float time) {
+namespace {
+void ink_icon(const Gfx& g, Icon i, Vec2 c, float r, Color t, float time) {
     // Faint icons stay a single wash; stacking passes would show through.
     if (t.a > 150) {
         Brush ink{g, Brush::Pass::Ink, std::clamp(r * 0.15f, 1.3f, 5.0f)};
@@ -479,6 +481,26 @@ void icon(const Gfx& g, Icon i, Vec2 c, float r, Color t, float time) {
         paint_icon({g, Brush::Pass::Under}, i, c + Vec2{0, r * 0.1f}, r, t, time);
     }
     paint_icon({g, Brush::Pass::Face}, i, c, r, t, time);
+}
+} // namespace
+
+void icon(const Gfx& g, Icon i, Vec2 c, float r, Color t, float time) {
+    if (i == Icon::None) return;
+    if (r <= 40.0f) {
+        // Icons that throb share one painting, a size step up from what is asked for.
+        float size = std::ceil(r / 4.0f) * 4.0f;
+        int frame = i == Icon::Flame || i == Icon::Flag ? static_cast<int>(time * 10.0f) % 12 : 0;
+        const auto* s =
+            sprites().get(sprite_key(1, i, key_color(t), size, frame), size * 1.34f, [&g, i, size, t, frame](Vec2 at) {
+                ink_icon(g, i, at, size, t, static_cast<float>(frame) * 0.1f);
+                return SpriteCache::Mark{};
+            });
+        if (s) {
+            sprites().stamp(*s, c, r / size);
+            return;
+        }
+    }
+    ink_icon(g, i, c, r, t, time);
 }
 
 void plate(const Gfx& g, Rectangle r, Color fill, Color rim, float cut, bool rivets) {
@@ -544,10 +566,14 @@ void gauge(const Gfx&, Rectangle r, float k, Color fill, float ghost) {
     Rectangle in = inset(r, 2);
     float ic = std::max(1.0f, cut - 1);
     auto fill_to = [&](float w, float y0, float y1, Color c) {
-        for (float y = y0; y < y1; y += 1.0f) {
+        // Rows only differ within the cut corners; the middle goes down in one piece.
+        for (float y = y0; y < y1;) {
             float side = std::max({0.0f, ic - y, y + 1.0f - (in.height - ic)});
+            float h = side > 0.0f ? std::min(1.0f, y1 - y) : std::min(y1, std::floor(in.height - ic)) - y;
+            h = std::max(h, std::min(1.0f, y1 - y));
             float x1 = std::min(w, in.width - side);
-            if (x1 > side) DrawRectangleRec({in.x + side, in.y + y, x1 - side, std::min(1.0f, y1 - y)}, c);
+            if (x1 > side) DrawRectangleRec({in.x + side, in.y + y, x1 - side, h}, c);
+            y += h;
         }
     };
     if (ghost > k) fill_to(in.width * std::min(1.0f, ghost), 0, in.height, Color{178, 164, 146, 255});

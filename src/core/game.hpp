@@ -75,6 +75,7 @@ struct Game {
     Input input;
     RenderTexture2D canvas{};
     float canvas_scale{1.0f};
+    int relief{0}; // how much a struggling GPU is spared: 1 drops bloom, 2 and 3 also resolution
     Rectangle viewport{};
     std::vector<Toast> toasts;
     Music* music{nullptr};

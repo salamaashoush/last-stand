@@ -52,6 +52,18 @@ void band(std::span<const Vec2> p, std::span<const float> w, Color c);
 // The canvas is backed at a multiple of the virtual resolution so dense screens stay sharp.
 // Drawing stays in virtual units; cameras and scissor rectangles, which raylib applies in
 // framebuffer pixels, go through these so they pick up the canvas scale.
+// Opens every fragment shader, so one body compiles for both the desktop and WebGL.
+#ifdef __EMSCRIPTEN__
+inline constexpr const char* SHADER_HEAD = "#version 100\nprecision mediump float;\nvarying vec2 fragTexCoord;\n"
+                                           "#define TEX texture2D\n#define OUT gl_FragColor\n";
+#else
+inline constexpr const char* SHADER_HEAD = "#version 330\nin vec2 fragTexCoord;\nout vec4 finalColor;\n"
+                                           "#define TEX texture\n#define OUT finalColor\n";
+#endif
+
+// Colour only. raylib adds a depth buffer to every target, which a 2D game never reads and a
+// phone GPU still has to load and store each pass.
+RenderTexture2D load_target(int w, int h);
 void begin_canvas(const RenderTexture2D& target, float scale);
 void end_canvas();
 void begin_camera(Camera2D cam);

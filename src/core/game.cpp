@@ -2,14 +2,20 @@
 #include "game/save.hpp"
 #include "managers/storage.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <ctime>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 
 namespace ls {
 
 namespace {
 constexpr const char* SAVE_KEY = "laststand_save";
+#ifndef __EMSCRIPTEN__
 constexpr const char* NINJA = "assets/packs/ninja-adventure/audio/music/";
+#endif
 } // namespace
 
 void Game::save() {
@@ -73,13 +79,13 @@ void Game::update_input() {
 void Game::size_canvas() {
     // Quarter steps keep a browser toolbar sliding in and out from reallocating the canvas
     // every frame; mobile touch screens cap at 1.5x (1080x1920) to keep GPU fill-rate fast.
-    float max_scale = touch_ui ? 1.5f : 2.0f;
+    float max_scale = relief >= 3 ? 1.0f : relief == 2 ? 1.25f : touch_ui ? 1.5f : 2.0f;
     float density = static_cast<float>(GetRenderWidth()) / static_cast<float>(std::max(1, GetScreenWidth()));
     float want = std::ceil(viewport.width * density / VIRTUAL_W * 4.0f) / 4.0f;
     want = std::clamp(want, 1.0f, max_scale);
     if (canvas.id != 0 && want == canvas_scale) return;
     if (canvas.id != 0) UnloadRenderTexture(canvas);
-    canvas = LoadRenderTexture(static_cast<int>(VIRTUAL_W * want), static_cast<int>(VIRTUAL_H * want));
+    canvas = load_target(static_cast<int>(VIRTUAL_W * want), static_cast<int>(VIRTUAL_H * want));
     SetTextureFilter(canvas.texture, TEXTURE_FILTER_BILINEAR);
     canvas_scale = want;
 }
@@ -88,15 +94,60 @@ long long today_index() {
     return static_cast<long long>(std::time(nullptr)) / 86400LL;
 }
 
+namespace {
+
+struct Track {
+    const char* name;
+    const char* file;
+};
+constexpr std::array<Track, 4> TRACKS{{{"menu", "theme_dream.ogg"},
+                                       {"battle", "theme_plain.ogg"},
+                                       {"boss", "theme_lost_village.ogg"},
+                                       {"battle2", "theme_swamp.ogg"}}};
+
+void add_track(Game& game, const Track& t, const std::string& path) {
+    if (!game.assets.load_music(t.name, path)) {
+        TraceLog(LOG_WARNING, "ASSET: missing music %s", t.file);
+        return;
+    }
+    // Something may already be waiting for it.
+    if (game.music == nullptr && game.music_name == t.name) {
+        game.music_name.clear();
+        game.play_music(t.name);
+    }
+}
+
+#ifdef __EMSCRIPTEN__
+Game* g_music_for = nullptr;
+size_t g_track = 0;
+
+// One at a time, in the order they are first heard.
+void fetch_next_track() {
+    if (g_track >= TRACKS.size()) return;
+    std::string url = std::string("music/") + TRACKS[g_track].file;
+    emscripten_async_wget(
+        url.c_str(), (std::string("/") + TRACKS[g_track].file).c_str(),
+        [](const char* path) {
+            add_track(*g_music_for, TRACKS[g_track++], path);
+            fetch_next_track();
+        },
+        [](const char*) {
+            TraceLog(LOG_WARNING, "ASSET: could not fetch music %s", TRACKS[g_track++].file);
+            fetch_next_track();
+        });
+}
+#endif
+
+} // namespace
+
 void load_assets(Game& game) {
     auto& a = game.assets;
-    auto mus = [&](const char* name, const char* file) {
-        if (!a.load_music(name, std::string(NINJA) + file)) TraceLog(LOG_WARNING, "ASSET: missing music %s", file);
-    };
-    mus("menu", "theme_dream.ogg");
-    mus("battle", "theme_plain.ogg");
-    mus("battle2", "theme_swamp.ogg");
-    mus("boss", "theme_lost_village.ogg");
+#ifdef __EMSCRIPTEN__
+    g_music_for = &game;
+    fetch_next_track();
+#else
+    for (const auto& t : TRACKS) add_track(game, t, std::string(NINJA) + t.file);
+#endif
 
     const std::string td = "assets/packs/kenney-tower-defense-top-down/PNG/Default size/towerDefense_tile";
     auto tex = [&](const char* name, const std::string& path) {
