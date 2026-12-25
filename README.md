@@ -151,3 +151,7 @@ Sound effects are synthesized at startup; the only audio files are the music tra
   for the music
 - [Lilita One](https://fonts.google.com/specimen/Lilita+One) by Juan Montoreano, SIL Open Font License
   (`assets/fonts/LilitaOne-OFL.txt`)
+
+## License
+
+The code is [MIT](LICENSE). The art, music and font keep the licenses listed under Credits.
