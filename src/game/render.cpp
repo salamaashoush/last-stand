@@ -4,6 +4,7 @@
 #include "game/ability_art.hpp"
 #include "game/boss_art.hpp"
 #include "game/formation.hpp"
+#include "game/hostile_art.hpp"
 #include "game/kids.hpp"
 #include "game/monster_art.hpp"
 #include "game/pen.hpp"
@@ -2126,11 +2127,17 @@ void draw_deck_strikes(Game& game, const Run& run) {
         ring(g, m.target, m.radius, Color{255, 110, 70, 255});
         ring(g, m.target, m.radius * (1.0f - 0.8f * k), Color{255, 245, 200, 255});
     }
-    for (const auto& a : run.acids) {
-        if (!a.deck) continue;
-        float k = std::clamp((a.pos.y - 420.0f) / (SQUAD_Y - 420.0f), 0.0f, 1.0f);
-        ellipse(g, {a.land_x, SQUAD_Y + 12}, 34.0f * (0.3f + 0.7f * k), 13.0f * (0.3f + 0.7f * k),
-                Color{170, 70, 220, static_cast<unsigned char>(60 + 130 * k)});
+    for (const auto& h : run.hostiles) draw_hostile_mark(g, h, game.time);
+    for (const auto& e : run.enemies) {
+        // The end of a charge lane, painted where the squad stands.
+        bool charging = e.assault == 1 || (e.telegraph_kind == 1 && e.telegraph_t > 0.0f);
+        if (run.collapse_t >= 0.0f || e.dead || e.type != EnemyType::Boss || !charging) continue;
+        float half = e.radius * 1.15f, flash = 0.5f + 0.5f * std::sin(game.time * 24.0f);
+        bool locked = e.assault == 1 || e.telegraph_t < 0.75f;
+        Rectangle lane{e.telegraph_x - half, WALL_BOTTOM, half * 2, PANEL_TOP - WALL_BOTTOM - 6};
+        DrawRectangleRec(lane, Color{255, 60, 40, static_cast<unsigned char>(locked ? 90 + 70 * flash : 50)});
+        for (float x : {lane.x, lane.x + lane.width})
+            line({x, lane.y}, {x, lane.y + lane.height}, 4.0f, Color{255, 170, 120, 255});
     }
 }
 
@@ -2299,7 +2306,6 @@ void draw_shells(Game& game, const Run& run) {
 void draw_projectiles(Game& game, const Run& run) {
     const auto& g = game.gfx;
     BeginBlendMode(BLEND_ADDITIVE);
-    for (const auto& a : run.acids) glow(g, a.pos, 18, Color{200, 90, 255, 200});
     for (const auto& bl : run.bullets) draw_round(g, bl, game.time);
     for (const auto& bolt : run.bolts) {
         float a = bolt.life / bolt.max_life;
@@ -2309,7 +2315,7 @@ void draw_projectiles(Game& game, const Run& run) {
         }
     }
     EndBlendMode();
-    for (const auto& a : run.acids) disc(g, a.pos, 7, Color{170, 80, 220, 255});
+    for (const auto& h : run.hostiles) draw_hostile(g, h, game.time);
 }
 
 void render_world(Game& game) {
@@ -2365,9 +2371,24 @@ void render_world(Game& game) {
         if (e.dead || e.type != EnemyType::Boss || e.telegraph_t <= 0.0f) continue;
         float flash = 0.5f + 0.5f * std::sin(game.time * 24.0f);
         if (e.telegraph_kind == 1) {
-            Rectangle lane{e.pos.x - e.radius * 0.9f, e.pos.y, e.radius * 1.8f, WALL_TOP - e.pos.y};
-            DrawRectangleRec(lane, Color{255, 60, 40, static_cast<unsigned char>(35 + 40 * flash)});
-            DrawRectangleLinesEx(lane, 3.0f, Color{255, 110, 70, static_cast<unsigned char>(150 + 80 * flash)});
+            // The lane runs from the boss to where it will hit, and hardens once it locks.
+            float half = e.radius * 0.95f;
+            bool locked = e.telegraph_t < 0.75f;
+            Vec2 a = e.pos, b{e.telegraph_x, WALL_TOP};
+            fill_quad(a + Vec2{-half * 0.7f, 0}, a + Vec2{half * 0.7f, 0}, b + Vec2{half, 0}, b + Vec2{-half, 0},
+                      Color{255, 60, 40, static_cast<unsigned char>(locked ? 60 + 60 * flash : 40)});
+            for (float q : {-1.0f, 1.0f})
+                line(a + Vec2{q * half * 0.7f, 0}, b + Vec2{q * half, 0}, 4.0f,
+                     Color{255, 130, 84, static_cast<unsigned char>(locked ? 235 : 130)});
+            for (int k = 0; k < 4; ++k) {
+                float u = std::fmod(game.time * 1.8f + static_cast<float>(k) * 0.25f, 1.0f);
+                Vec2 at = a + (b - a) * u;
+                float w = half * 0.55f;
+                line(at + Vec2{-w, -w * 0.5f}, at, 8.0f,
+                     Color{255, 214, 150, static_cast<unsigned char>(200 * (1 - u * 0.4f))});
+                line(at + Vec2{w, -w * 0.5f}, at, 8.0f,
+                     Color{255, 214, 150, static_cast<unsigned char>(200 * (1 - u * 0.4f))});
+            }
         } else if (e.telegraph_kind == 2) {
             ring(g, e.pos, e.radius * (1.2f + 1.0f * (1.0f - e.telegraph_t / 0.8f)),
                  Color{255, 200, 70, static_cast<unsigned char>(180 * flash)});
@@ -2484,6 +2505,11 @@ void render_world(Game& game) {
                 float p = 0.6f + 0.4f * std::sin(game.time * 18.0f);
                 ring(g, e->pos, e->radius * (1.35f + 0.1f * p),
                      Color{255, 235, 145, static_cast<unsigned char>(210 * p)});
+            }
+            if (e->exposed_t > 0.0f) {
+                float p = 0.5f + 0.5f * std::sin(game.time * 16.0f);
+                DrawRing(e->pos.to_raylib(), e->radius * 1.2f, e->radius * 1.2f + 5.0f + 4.0f * p, 0, 360, 48,
+                         Color{255, 236, 130, static_cast<unsigned char>(150 + 100 * p)});
             }
             if (e->broken_t > 0.0f) {
                 for (int k = 0; k < 5; ++k) {

@@ -498,15 +498,16 @@ int run_probe() {
     for (auto [x, y] :
          {std::pair{TurretType::Cannon, TurretType::Flamer}, std::pair{TurretType::Tesla, TurretType::Frost},
           std::pair{TurretType::Laser, TurretType::Tesla}, std::pair{TurretType::Laser, TurretType::Missile}}) {
-        auto pair = [x = x, y = y](int second) {
-            return [x, y, second](Game& g) {
-                g.run->turrets[0] = Turret{x, 4};
-                g.run->turrets[static_cast<size_t>(second)] = Turret{y, 4};
+        auto pair = [x = x, y = y](bool links) {
+            return [x, y, links](Game& g) {
+                g.run->turrets[1] = Turret{x, 4};
+                g.run->turrets[2] = Turret{y, 4};
+                g.run->turret_links = links;
             };
         };
-        // Same two turrets, side by side against far apart.
-        Metrics apart = fight(game, meta, nullptr, pair(3), normal);
-        Metrics linked = fight(game, meta, nullptr, pair(1), normal);
+        // Same turrets in the same slots; only the link differs.
+        Metrics apart = fight(game, meta, nullptr, pair(false), normal);
+        Metrics linked = fight(game, meta, nullptr, pair(true), normal);
         report(link_def(turret_link(x, y)).name, "linked", apart.damage, linked.damage);
     }
 

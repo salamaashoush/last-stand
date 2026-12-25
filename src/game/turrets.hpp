@@ -162,12 +162,12 @@ struct LinkDef {
 inline constexpr std::array<LinkDef, 8> LINK_DEFS{{
     {"", "", {0, 0, 0, 0}},
     {"BATTERY", "Twins fire 20% faster", {240, 210, 120, 255}},
-    {"INCENDIARY", "Shells set the ground alight", {255, 130, 50, 255}},
-    {"DEEP FREEZE", "Shells chill what they hit", {130, 220, 255, 255}},
-    {"SUPERCONDUCTOR", "+4 arcs that freeze", {150, 190, 255, 255}},
+    {"INCENDIARY", "Shells +30%, light the ground", {255, 130, 50, 255}},
+    {"DEEP FREEZE", "Shells +30%, chill what they hit", {130, 220, 255, 255}},
+    {"SUPERCONDUCTOR", "+30% bolts, +4 freezing arcs", {150, 190, 255, 255}},
     {"ION BEAM", "Beams throw lightning", {210, 130, 255, 255}},
     {"PAINTED TARGET", "Rockets hit 50% harder", {255, 100, 150, 255}},
-    {"FIREBOMB", "Rockets leave fire", {255, 90, 50, 255}},
+    {"FIREBOMB", "Rockets +30%, leave fire", {255, 90, 50, 255}},
 }};
 
 inline const LinkDef& link_def(Link l) {

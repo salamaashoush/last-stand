@@ -287,6 +287,8 @@ void death_fx(Run& run, Vec2 pos, float radius, Color body, Color blood, bool bi
 
 void kill_enemy(Ctx& c, int idx);
 void damage_loot(Ctx& c, Loot& f, float dmg);
+void shoot_down(Ctx& c, HostileShot& h);
+void throw_at_squad(Ctx& c, Enemy& e, float dt);
 void break_loot(Ctx& c, Loot& f);
 float squad_power(const Run& run);
 Enemy& spawn_enemy(Run& run, const SpawnEvent& ev);
@@ -324,6 +326,7 @@ int hurt_squad(Ctx& c, float x, float half, float share) {
     float ratio = static_cast<float>(caught) / static_cast<float>(visible);
     int lost = static_cast<int>(std::lround(static_cast<float>(run.soldiers) * ratio * share));
     lost = std::clamp(lost, 1, run.soldiers - 1);
+    run.tally.squad_lost += lost;
     spawn_corpses(run, std::min(lost, 8));
     run.soldiers -= lost;
     run.squad_hit_t = 0.35f;
@@ -360,6 +363,9 @@ void break_boss(Ctx& c, Enemy& e) {
     e.telegraph_t = 0.0f;
     e.telegraph_kind = 0;
     e.dash = 0.0f;
+    e.assault = 0;
+    e.exposed_t = 0.0f;
+    std::erase_if(run.hostiles, [](const HostileShot& h) { return !h.minor; });
     e.combo_next = -1;
     e.plate_timer = 0.0f;
     e.shield_hp = 0.0f;
@@ -423,9 +429,18 @@ void trigger_boss_phase(Ctx& c, Enemy& e, bool is_phase3) {
     run.strikes.clear();
     e.freeze_timer = 0.0f;
     e.charm = 0.0f;
-    e.telegraph_t = 0.0f;
-    e.telegraph_kind = 0;
+    // A charge carries on through the change; anything else it was winding up starts over.
+    bool charging = e.assault == 1 || (e.telegraph_kind == 1 && e.telegraph_t > 0.0f);
+    if (!charging) {
+        e.telegraph_t = 0.0f;
+        e.telegraph_kind = 0;
+    }
     e.power_timer = 0.55f;
+    if (e.assault == 2) {
+        e.assault = 3;
+        e.assault_t = 0.0f;
+    }
+    e.exposed_t = 0.0f;
     c.game.sound.play(Sfx::BossRoar, 1.0f, is_phase3 ? 0.72f : 0.85f);
     add_shake(run, is_phase3 ? 22.0f : 18.0f);
     run.zoom_kick = is_phase3 ? 0.9f : 0.7f;
@@ -507,13 +522,22 @@ void damage_enemy(Ctx& c, int idx, float dmg, bool crit, bool status, float knoc
         }
     }
 
+    if (e.type == EnemyType::Boss && !e.is_clone) {
+        float guard = boss_guard_mult(e.heat);
+        if (e.broken_t > 0.0f) guard = std::max(guard, 0.42f);
+        if (e.exposed_t > 0.0f) guard = std::max(guard, 0.36f);
+        dmg *= guard;
+        e.heat += dmg / std::max(1.0f, e.max_hp) * (e.broken_t > 0.0f || e.exposed_t > 0.0f ? 0.55f : 1.0f);
+    }
     e.hp -= dmg;
     e.recent_dmg += dmg;
     if (e.type == EnemyType::Boss && !e.is_clone && e.broken_t <= 0.0f && e.hp > 0.0f) {
         // Punishing a wind-up fills the break bar five times faster than plain damage.
-        float gain = dmg / std::max(1.0f, e.max_hp) * (e.telegraph_t > 0.0f ? 6.0f : 1.2f);
+        float gain = dmg / std::max(1.0f, e.max_hp) * (e.telegraph_t > 0.0f ? 6.0f : e.exposed_t > 0.0f ? 4.5f : 1.2f);
         if (c.run.has_relic(RelicId::TimeCrystal)) gain *= 1.4f;
         if (has_oath(c.run.oaths, Oath::Fury)) gain *= 0.7f;
+        // Nothing stops a charge once it starts; the opening comes after it lands.
+        if (e.assault == 1 || (e.telegraph_kind == 1 && e.telegraph_t > 0.0f)) gain = 0.0f;
         e.poise += gain;
         if (e.poise >= e.poise_max) break_boss(c, e);
     }
@@ -892,6 +916,7 @@ Enemy& spawn_enemy(Run& run, const SpawnEvent& ev) {
     e.phase_blink_t = run.rng.uniform(2.2f, 3.6f);
     e.ai_target_x = e.pos.x;
     e.ai_rethink_t = run.rng.uniform(0.15f, 0.55f);
+    e.throw_t = run.rng.uniform(2.0f, 6.0f);
     if (ev.type == EnemyType::Warlord) e.armor = 0.22f;
     if (ev.type == EnemyType::Juggernaut) e.armor = 0.55f;
     if ((run.theme.stage_twist == 2 || run.theme.stage_twist == 9) && ev.type != EnemyType::Barrel &&
@@ -905,7 +930,7 @@ Enemy& spawn_enemy(Run& run, const SpawnEvent& ev) {
         // bosses are ALWAYS a thrilling multi-phase clash rather than evaporating in 1 second!
         float dps = effective_total_dps(run);
         bool capstone = !ev.mini_boss && (run.stage == 10 || run.stage == 15 || run.stage == 20);
-        float target_sec = (ev.mini_boss ? 17.5f : (capstone ? 36.0f : 29.0f)) * ds.boss_hp_mult;
+        float target_sec = (ev.mini_boss ? 15.0f : (capstone ? 31.0f : 25.0f)) * ds.boss_hp_mult;
         float adaptive_hp = dps * target_sec;
         e.hp = e.max_hp = std::max(curve_hp, adaptive_hp);
         if (ev.mini_boss) {
@@ -1949,6 +1974,19 @@ void update_bullets(Ctx& c, float dt) {
             }
             if (!b.alive) continue;
         }
+        if (!run.hostiles.empty() && b.vel.y < 0.0f) {
+            for (auto& h : run.hostiles) {
+                if (!h.alive || h.max_hp <= 0.0f || h.delay > 0.0f) continue;
+                float rr = hostile_def(h.kind).size + b.radius + 5.0f;
+                if ((h.pos - b.pos).length_sq() > rr * rr) continue;
+                h.hp -= b.damage;
+                h.hit_flash = 0.05f;
+                if (!b.flame) b.alive = false;
+                if (h.hp <= 0.0f) shoot_down(c, h);
+                break;
+            }
+            if (!b.alive) continue;
+        }
         int target = -1;
         g_grid.find(b.pos, b.radius, [&](int i) {
             if (i == b.last_hit) return false;
@@ -2154,6 +2192,34 @@ void damage_wall(Ctx& c, float amount, Vec2 at) {
     }
 }
 
+HostileShot& launch_hostile(Run& run, HostileShot h) {
+    h.hp = h.max_hp = hostile_def(h.kind).tough * std::max(20.0f, squad_power(run));
+    h.pos = h.from;
+    run.hostiles.push_back(h);
+    return run.hostiles.back();
+}
+
+HostileShot aimed_shot(HostileKind kind, Vec2 from, float x, float flight) {
+    HostileShot h;
+    h.kind = kind;
+    h.from = from;
+    h.land_x = std::clamp(x, 30.0f, VIRTUAL_W - 30.0f);
+    h.flight = flight;
+    return h;
+}
+
+// Where to aim at a squad that moves: ahead of it, and from the second phase on, toward the side
+// this player keeps dodging to.
+float read_squad(const Run& run, int phase) {
+    float lead = std::clamp((run.squad_target_x - run.squad_x) * 0.8f, -90.0f, 90.0f);
+    float habit = run.dodge_bias * 48.0f * static_cast<float>(phase - 1);
+    return std::clamp(run.squad_x + lead + habit, 40.0f, VIRTUAL_W - 40.0f);
+}
+
+void learn_dodge(Run& run, float danger_x) {
+    run.dodge_bias = std::clamp(run.dodge_bias * 0.7f + (run.squad_x >= danger_x ? 0.3f : -0.3f), -1.0f, 1.0f);
+}
+
 // Evaluates the battlefield (squad position + active unjammed turrets) to find the least-defended flank lane.
 float smart_exposed_lane_x(const Run& run, float margin, float prefer_away_from_x) {
     float best_x = VIRTUAL_W * 0.5f;
@@ -2206,9 +2272,7 @@ void fire_emp_at_turret(Ctx& c, Vec2 origin, float jam_dur, Color col, int max_b
     }
     if (cands.empty()) {
         // No turrets yet: hurl an electric plasma bolt at the wall near the squad's lane!
-        Vec2 tgt{std::clamp(run.squad_x + run.rng.uniform(-75, 75), 60.0f, VIRTUAL_W - 60.0f), WALL_TOP + 12.0f};
-        Vec2 v = (tgt - origin).normalized() * 400.0f;
-        run.acids.push_back({origin, v, 24.0f * wall_damage_mult(run)});
+        launch_hostile(run, aimed_shot(HostileKind::Orb, origin, run.squad_x + run.rng.uniform(-75, 75), 2.2f));
         return;
     }
     std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
@@ -2255,8 +2319,7 @@ void update_boss(Ctx& c, int idx, float dt) {
         }
         if (e.power_timer <= 0.0f) {
             e.power_timer = 2.5f;
-            Vec2 tgt{std::clamp(run.squad_x + run.rng.uniform(-70, 70), 50.0f, VIRTUAL_W - 50.0f), WALL_TOP + 15.0f};
-            run.acids.push_back({e.pos, (tgt - e.pos).normalized() * 390.0f, 12.0f * wall_damage_mult(run)});
+            launch_hostile(run, aimed_shot(HostileKind::Blade, e.pos, run.squad_x + run.rng.uniform(-90, 90), 2.0f));
         }
         if (e.decoy_life <= 0.0f) {
             e.dead = true;
@@ -2278,13 +2341,17 @@ void update_boss(Ctx& c, int idx, float dt) {
     }
 
     e.dash = std::max(0.0f, e.dash - dt);
+    e.fight_t += dt;
+    e.cast_t = std::max(0.0f, e.cast_t - dt);
+    if (e.assault != 0) return; // drive_boss has the wheel until it is back at range
+    int phase = e.phase3 ? 3 : e.phase2 ? 2 : 1;
     for (float& cd : e.power_cds) cd = std::max(0.0f, cd - dt);
     Vec2 boss_pos = e.pos;
     float boss_r = e.radius;
     const auto& ds = difficulty_spec(run.difficulty);
 
     // Tactical Boss Positioning: strafe intelligently based on role & player focus fire!
-    if (!e.at_wall && e.dash <= 0.0f && e.telegraph_t <= 0.0f) {
+    if (!e.at_wall && e.dash <= 0.0f && e.telegraph_t <= 0.0f && e.cast_t <= 0.0f) {
         e.ai_rethink_t -= dt;
         if (e.ai_rethink_t <= 0.0f) {
             e.ai_rethink_t = 0.85f;
@@ -2312,15 +2379,19 @@ void update_boss(Ctx& c, int idx, float dt) {
 
     // Resolve active windup telegraph.
     if (e.telegraph_t > 0.0f) {
+        // The charge lane follows the squad, then locks with time left to leave it.
+        if (e.telegraph_kind == 1 && e.telegraph_t > 0.75f) {
+            e.telegraph_x += (std::clamp(run.squad_x, boss_r + 20.0f, VIRTUAL_W - boss_r - 20.0f) - e.telegraph_x) *
+                             std::min(1.0f, dt * 5.0f);
+        }
         e.telegraph_t -= dt;
         if (e.telegraph_t <= 0.0f) {
             int kind = e.telegraph_kind;
             e.telegraph_kind = 0;
             if (kind == 1 && !e.at_wall) {
-                // High-speed Charge!
-                e.dash = e.phase2 ? 0.95f : 0.78f;
-                c.game.sound.play(Sfx::BossRoar, 0.7f, 1.45f);
-                float_text(run, "CHARGE!", boss_pos + Vec2{0, -boss_r - 20}, Color{255, 120, 80, 255}, 30.0f);
+                e.assault = 1;
+                e.assault_t = 0.0f;
+                c.game.sound.play(Sfx::BossRoar, 0.8f, 1.45f);
             } else if (kind == 2) {
                 // Seismic Shockwave Slam (triple-lane waves in Phase 2/3!)
                 c.game.sound.play(Sfx::BigExplosion, 0.78f, 0.85f);
@@ -2396,7 +2467,7 @@ void update_boss(Ctx& c, int idx, float dt) {
                 shockwave(run, boss_pos, boss_r * 0.5f, boss_r * 3.5f, 0.42f, Color{150, 240, 255, 220});
                 c.game.sound.play(Sfx::IceBreak, 0.85f, 0.75f);
             } else if (kind == 8) {
-                auto pattern = signature_pattern(g.shape, run.squad_x, e.phase3 ? 3 : e.phase2 ? 2 : 1, run.rng);
+                auto pattern = signature_pattern(g.shape, read_squad(run, phase), phase, run.rng);
                 run.strikes.insert(run.strikes.end(), pattern.begin(), pattern.end());
                 run.strike_loss = boss_signature(g.shape).loss * (e.mini_boss ? 0.7f : 1.0f);
                 run.strike_color = g.accent;
@@ -2411,10 +2482,8 @@ void update_boss(Ctx& c, int idx, float dt) {
                 boss_pos = e.pos;
                 shockwave(run, boss_pos, boss_r * 0.4f, boss_r * 2.6f, 0.35f, Color{215, 120, 255, 220});
                 for (int k = -1; k <= 1; ++k) {
-                    Vec2 tgt{std::clamp(boss_pos.x + static_cast<float>(k) * 140.0f, 40.0f, VIRTUAL_W - 40.0f),
-                             WALL_TOP + 15.0f};
-                    run.acids.push_back(
-                        {boss_pos, (tgt - boss_pos).normalized() * 430.0f, 16.0f * wall_damage_mult(run)});
+                    launch_hostile(run, aimed_shot(HostileKind::Blade, boss_pos,
+                                                   boss_pos.x + static_cast<float>(k) * 190.0f, 1.9f));
                 }
                 c.game.sound.play(Sfx::Zap, 0.65f, 1.35f);
             }
@@ -2447,8 +2516,34 @@ void update_boss(Ctx& c, int idx, float dt) {
     // Evaluates live battlefield telemetry so bosses react to focus fire, turrets, shield state, and squad lanes.
     e.power_timer -= dt;
     float windup_scale = has_oath(run.oaths, Oath::Fury) ? 1.1f : 1.4f;
-    if (e.power_timer <= 0.0f && e.telegraph_t <= 0.0f && e.power_cycle % 3 == 1 && run.strikes.empty()) {
-        // Every third cast is the body's own signature, the move a player learns to read.
+    bool ready = e.power_timer <= 0.0f && e.telegraph_t <= 0.0f;
+    // A fight has a shape: shots at range, a charge at the wall that leaves an opening, the
+    // signature, then whichever power suits how the battle stands.
+    int beat = e.power_cycle % 4;
+    if (ready && beat == 1 && e.at_wall) beat = 2;
+    if (ready && beat == 0) {
+        e.power_cycle++;
+        auto volley = boss_volley(g.shape, boss_pos + Vec2{0, boss_r * 0.35f}, read_squad(run, phase), phase, run.rng);
+        float last = 0.0f;
+        for (auto& h : volley) {
+            h.delay += 0.5f; // the wind-up
+            last = std::max(last, h.delay);
+            launch_hostile(run, h);
+        }
+        e.cast_t = last;
+        e.power_timer = last + (e.mini_boss ? 2.4f : 1.9f) * phase_cd;
+        shockwave(run, boss_pos, boss_r * 1.6f, boss_r * 0.5f, 0.5f, with_alpha(g.accent, 0.8f));
+        c.game.sound.play(Sfx::BossRoar, 0.45f, 1.7f);
+    } else if (ready && beat == 1) {
+        e.power_cycle++;
+        e.telegraph_t = 1.05f * windup_scale;
+        e.telegraph_kind = 1;
+        e.telegraph_x = boss_pos.x;
+        e.power_timer = 1.6f * phase_cd;
+        run.boss_casting = "ASSAULT!";
+        run.boss_casting_t = 1.6f;
+        c.game.sound.play(Sfx::BossRoar, 0.8f, 1.1f);
+    } else if (ready && beat == 2 && run.strikes.empty()) {
         e.power_cycle++;
         e.telegraph_t = 0.75f * windup_scale;
         e.telegraph_kind = 8;
@@ -2605,7 +2700,7 @@ void update_boss(Ctx& c, int idx, float dt) {
         switch (p) {
         case BossPower::Charger:
             if (!e.at_wall) {
-                e.telegraph_t = 0.80f;
+                e.telegraph_t = 1.0f;
                 e.telegraph_kind = 1;
                 e.telegraph_x = boss_pos.x;
                 announce("BULL CHARGE!", Color{255, 115, 70, 255});
@@ -2691,13 +2786,16 @@ void update_boss(Ctx& c, int idx, float dt) {
             break;
         }
         case BossPower::Barrage: {
-            int count = e.phase3 ? 9 : e.phase2 ? 7 : 5;
+            // A salvo that walks across the deck, one gap wide enough to stand in.
+            int count = e.phase3 ? 8 : e.phase2 ? 7 : 6;
+            int gap = run.rng.range(1, count - 2);
             for (int k = 0; k < count; ++k) {
-                Vec2 target{60.0f + static_cast<float>(k) * (VIRTUAL_W - 120.0f) / static_cast<float>(count - 1) +
-                                run.rng.uniform(-22, 22),
-                            WALL_TOP + 20};
-                Vec2 v = (target - boss_pos).normalized() * 435.0f;
-                run.acids.push_back({boss_pos, v, 16.0f * wall_damage_mult(run)});
+                if (k == gap || k == gap + 1) continue;
+                HostileShot h = aimed_shot(
+                    HostileKind::Venom, boss_pos,
+                    50.0f + static_cast<float>(k) * (VIRTUAL_W - 100.0f) / static_cast<float>(count - 1), 2.0f);
+                h.delay = 0.12f * static_cast<float>(k);
+                launch_hostile(run, h);
             }
             c.game.sound.play(Sfx::Cannon, 0.55f, 0.7f);
             announce("VENOM BARRAGE!", Color{185, 245, 90, 255});
@@ -2921,6 +3019,74 @@ void update_boss_hazards(Ctx& c, float dt) {
     std::erase_if(run.emp_bolts, [](const EmpBolt& eb) { return !eb.alive; });
 }
 
+// Moves a boss: it holds at range, creeping closer as it weakens, except when it assaults the
+// wall. A fight that drags on ends with it walking in for good.
+void drive_boss(Ctx& c, Enemy& e, float dt) {
+    auto& run = c.run;
+    float stop = WALL_TOP - e.radius * 0.55f;
+    float slow = e.slow_timer > 0.0f ? 0.5f + 0.5f * e.slow_factor : 1.0f;
+    const BossGenome& g = e.mini_boss ? run.mini_boss : run.boss;
+    e.exposed_t = std::max(0.0f, e.exposed_t - dt);
+    if (run.collapse_t >= 0.0f) {
+        e.pos.y += 220.0f * dt;
+        return;
+    }
+    float hold = e.phase3 ? 560.0f : e.phase2 ? 470.0f : e.mini_boss && e.hp < e.max_hp * 0.5f ? 470.0f : 370.0f;
+    float patience = e.mini_boss ? 32.0f : 50.0f;
+    if (e.fight_t > patience) hold += (e.fight_t - patience) * 26.0f;
+    e.assault_t += dt;
+    if (e.assault == 1) {
+        float run_up = std::min(1.0f, e.assault_t / 0.25f);
+        e.pos.y += 720.0f * run_up * slow * dt;
+        e.pos.x += std::clamp(e.telegraph_x - e.pos.x, -420.0f * dt, 420.0f * dt);
+        for (int k = 0; k < 2; ++k)
+            particle(run, e.pos + Vec2{run.rng.uniform(-e.radius, e.radius) * 0.8f, -e.radius * 0.4f}, {0, -60}, 0.5f,
+                     14.0f, 38.0f, Color{170, 150, 128, 170}, PSmoke, 1.5f);
+        if (e.pos.y < stop) return;
+        e.pos.y = stop;
+        e.assault = 2;
+        e.assault_t = 0.0f;
+        e.exposed_t = e.phase3 ? 1.7f : 2.3f;
+        run.tally.assaults++;
+        damage_wall(c, std::min(75.0f * wall_damage_mult(run), run.stats.wall_max * (e.mini_boss ? 0.06f : 0.09f)),
+                    {e.pos.x, WALL_TOP});
+        if (hurt_squad(c, e.pos.x, e.radius * 1.15f, e.mini_boss ? 0.12f : 0.18f) == 0) {
+            learn_dodge(run, e.pos.x);
+            reward_dodge(c);
+        }
+        add_shake(run, 20.0f);
+        run.zoom_kick = std::max(run.zoom_kick, 0.6f);
+        run.hitstop = std::max(run.hitstop, 0.05f);
+        shockwave(run, {e.pos.x, WALL_TOP}, 24.0f, 230.0f, 0.45f, with_alpha(g.accent, 0.9f));
+        for (int k = 0; k < 14; ++k)
+            gib(run, {e.pos.x + run.rng.uniform(-70, 70), WALL_TOP}, run.theme.stone, 5.0f, 260.0f, 380.0f, 0.9f);
+        c.game.sound.play(Sfx::BigExplosion, 0.9f, 0.8f);
+        float_text(run, "EXPOSED!", e.pos + Vec2{0, -e.radius - 24}, Color{255, 236, 130, 255}, 34.0f, 1.3f);
+        return;
+    }
+    if (e.assault == 2) {
+        if (e.exposed_t <= 0.0f) {
+            e.assault = 3;
+            e.assault_t = 0.0f;
+            c.game.sound.play(Sfx::BossRoar, 0.5f, 1.5f);
+        }
+        return;
+    }
+    if (hold >= stop) {
+        e.assault = 0;
+        e.pos.y += 90.0f * slow * dt;
+        if (e.pos.y >= stop) {
+            e.pos.y = stop;
+            e.at_wall = true;
+        }
+        return;
+    }
+    float pace = e.assault == 3 ? 560.0f : 85.0f * slow;
+    float dy = hold - e.pos.y;
+    e.pos.y += std::clamp(dy, -pace * dt, pace * dt);
+    if (e.assault == 3 && std::abs(dy) < 14.0f) e.assault = 0;
+}
+
 void update_strikes(Ctx& c, float dt) {
     auto& run = c.run;
     run.dodge_cd = std::max(0.0f, run.dodge_cd - dt);
@@ -2940,7 +3106,10 @@ void update_strikes(Ctx& c, float dt) {
             run.web_t = 1.7f;
             float_text(run, "WEBBED!", {run.squad_x, SQUAD_Y - 84}, Color{235, 240, 255, 255}, 30.0f, 1.0f);
         }
-        if (lost == 0 && std::abs(s.x - run.squad_x) < s.half + 230.0f) reward_dodge(c);
+        if (lost == 0 && std::abs(s.x - run.squad_x) < s.half + 230.0f) {
+            learn_dodge(run, s.x);
+            reward_dodge(c);
+        }
         add_shake(run, 9.0f);
         c.game.sound.play(Sfx::Explosion, 0.7f, run.rng.uniform(0.75f, 0.9f));
         int columns = std::max(2, static_cast<int>(s.half / 26.0f));
@@ -2953,6 +3122,39 @@ void update_strikes(Ctx& c, float dt) {
         }
     }
     std::erase_if(run.strikes, [](const DeckStrike& s) { return !s.alive; });
+}
+
+// Ranged enemies take turns: they wind up in plain sight, and only so many may have a shot out.
+void throw_at_squad(Ctx& c, Enemy& e, float dt) {
+    auto& run = c.run;
+    Thrower th = thrower_for(e.type);
+    if (th.kind == HostileKind::Count || e.at_wall || e.burrowed || e.phase_ghost_t > 0.0f) return;
+    if (e.cast_t > 0.0f) {
+        e.cast_t -= dt;
+        additive_particle(run, e.pos + Vec2{run.rng.uniform(-e.radius, e.radius), -e.radius}, {0, 40}, 0.18f, 6.0f,
+                          2.0f, hostile_def(th.kind).glow, PGlow, 2.0f);
+        if (e.cast_t > 0.0f) return;
+        HostileShot h = aimed_shot(th.kind, e.pos + Vec2{0, e.radius * 0.3f},
+                                   read_squad(run, 1) + run.rng.uniform(-45, 45), th.flight);
+        h.seek = th.seek;
+        h.bow = th.kind == HostileKind::Axe || th.kind == HostileKind::Blade ? run.rng.uniform(-130, 130) : 0.0f;
+        h.minor = true;
+        launch_hostile(run, h);
+        c.game.sound.play(Sfx::Hit, 0.4f, 0.7f);
+        return;
+    }
+    e.throw_t -= dt;
+    if (e.throw_t > 0.0f || e.pos.y < HUD_TOP + 60.0f || e.pos.y > WALL_TOP - 260.0f) return;
+    auto d = difficulty_for(run);
+    int out = 0;
+    for (const auto& h : run.hostiles) out += h.minor ? 1 : 0;
+    for (const auto& o : run.enemies) out += !o.dead && o.type != EnemyType::Boss && o.cast_t > 0.0f ? 1 : 0;
+    if (out >= throw_allowance(d.stage, d.wave, static_cast<int>(run.difficulty))) {
+        e.throw_t = run.rng.uniform(0.6f, 1.6f);
+        return;
+    }
+    e.throw_t = th.cooldown * run.rng.uniform(0.85f, 1.3f);
+    e.cast_t = 0.6f;
 }
 
 void update_enemies(Ctx& c, float dt) {
@@ -2985,6 +3187,15 @@ void update_enemies(Ctx& c, float dt) {
         e.soul_shield_t = std::max(0.0f, e.soul_shield_t - dt);
         e.rift_cd = std::max(0.0f, e.rift_cd - dt);
         e.recent_dmg *= std::exp(-1.25f * dt);
+        if (e.type == EnemyType::Boss && !e.is_clone) {
+            bool capstone = !e.mini_boss && (run.stage == 10 || run.stage == 15 || run.stage == 20);
+            // Bosses shrug off what holds the horde, and nothing holds one that is charging.
+            bool charging = e.assault == 1 || (e.telegraph_kind == 1 && e.telegraph_t > 0.0f);
+            float shrug = charging ? 99.0f : 1.5f * dt;
+            e.freeze_timer = std::max(0.0f, e.freeze_timer - shrug);
+            e.charm = std::max(0.0f, e.charm - shrug);
+            e.heat = std::max(0.0f, e.heat - dt / boss_min_seconds(e.mini_boss, capstone, run.difficulty));
+        }
         if (e.entering && e.type == EnemyType::Boss) {
             update_boss(c, i, dt);
             continue;
@@ -3083,13 +3294,36 @@ void update_enemies(Ctx& c, float dt) {
             }
         }
 
+        throw_at_squad(c, e, dt);
+        if (e.type != EnemyType::Boss) e.dash = std::max(0.0f, e.dash - dt);
+        // A wounded berserker throws itself across the last stretch.
+        if (e.type == EnemyType::Berserker && !e.leapt && !e.at_wall && e.hp < e.max_hp * 0.6f &&
+            e.pos.y > WALL_TOP - 330.0f) {
+            e.leapt = true;
+            e.dash = 0.45f;
+            float_text(run, "RAGE!", e.pos + Vec2{0, -e.radius - 14}, Color{255, 110, 80, 255}, 22.0f, 0.7f);
+            shockwave(run, e.pos, 10.0f, 60.0f, 0.25f, Color{255, 90, 60, 210});
+        }
+        // Half the runners break off to find an open lane instead of queueing for the guns.
+        if (e.type == EnemyType::Runner && !e.at_wall && e.wobble_seed < 50.0f && e.pos.y > HUD_TOP + 70.0f &&
+            e.pos.y < WALL_TOP - 120.0f) {
+            e.ai_rethink_t -= dt;
+            if (e.ai_rethink_t <= 0.0f) {
+                e.ai_rethink_t = 0.8f;
+                e.ai_target_x = std::abs(e.pos.x - run.squad_x) < 130.0f
+                                    ? smart_exposed_lane_x(run, 40.0f, e.pos.x) + (e.wobble_seed - 25.0f) * 2.4f
+                                    : e.pos.x;
+            }
+            e.pos.x += std::clamp(e.ai_target_x - e.pos.x, -64.0f * dt, 64.0f * dt);
+        }
+
         // Berserker grows faster and deadlier as its health drops.
         float berserk_k = e.type == EnemyType::Berserker ? std::clamp(1.0f - e.hp / e.max_hp, 0.0f, 1.0f) : 0.0f;
         float exploder_rush = (e.type == EnemyType::Exploder && e.pos.y > WALL_TOP - 230.0f) ? 1.18f : 1.0f;
         float speed = e.speed * (e.slow_timer > 0.0f ? e.slow_factor : 1.0f) * (e.dash > 0.0f ? 6.0f : 1.0f) *
                       (e.enraged ? 1.45f : 1.0f) * (e.warlord_buff > 0.0f ? 1.25f : 1.0f) *
                       (e.burrowed ? 1.65f : 1.0f) * (1.0f + berserk_k * 0.95f) * exploder_rush *
-                      (e.rally_t > 0.0f ? 1.75f : 1.0f);
+                      (e.rally_t > 0.0f ? 1.75f : 1.0f) * (e.cast_t > 0.0f ? 0.25f : 1.0f);
         e.rally_t = std::max(0.0f, e.rally_t - dt);
         e.pos.y -= e.knock * dt * 6.0f;
         // Footing comes back slower than a foe walks, so rapid fire can stagger but never pin it.
@@ -3124,8 +3358,10 @@ void update_enemies(Ctx& c, float dt) {
                 float lead = std::clamp((run.squad_target_x - run.squad_x) * 1.2f, -120.0f, 120.0f);
                 Vec2 target{std::clamp(run.squad_x + lead + run.rng.uniform(-70, 70), 40.0f, VIRTUAL_W - 40.0f),
                             SQUAD_Y};
-                Vec2 v = (target - from).normalized() * 360.0f;
-                run.acids.push_back({from, v, 16.0f * wall_damage_mult(run), true, true, target.x});
+                HostileShot h = aimed_shot(HostileKind::Venom, from, target.x, 2.0f);
+                h.bow = run.rng.uniform(-60, 60);
+                h.minor = true;
+                launch_hostile(run, h);
             }
         } else if (e.type == EnemyType::Disruptor && e.pos.y >= e.stop_y) {
             // EMP Saboteur kites out of direct squad fire and jams highest-priority active turrets!
@@ -3228,6 +3464,8 @@ void update_enemies(Ctx& c, float dt) {
                 }
                 if (healed > 0) shockwave(run, e.pos, e.radius * 0.5f, 185.0f, 0.35f, Color{90, 255, 150, 140});
             }
+        } else if (e.type == EnemyType::Boss && !e.is_clone && !e.at_wall) {
+            drive_boss(c, e, dt);
         } else if (!e.at_wall) {
             e.pos.y += speed * dt;
             float sway = e.type == EnemyType::Flyer ? 75.0f : 14.0f;
@@ -3320,15 +3558,6 @@ void update_enemies(Ctx& c, float dt) {
                 e.pos.y = stop_line;
                 e.at_wall = true;
                 e.burrowed = false;
-                if (e.type == EnemyType::Boss && e.dash > 0.0f) {
-                    // Boss Charge impact slams the wall heavily!
-                    e.dash = 0.0f;
-                    float slam = std::min(140.0f * wall_damage_mult(run), run.stats.wall_max * 0.14f);
-                    damage_wall(c, slam, {e.pos.x, WALL_TOP});
-                    add_shake(run, 18.0f);
-                    shockwave(run, {e.pos.x, WALL_TOP}, 20.0f, 160.0f, 0.4f, Color{255, 115, 65, 225});
-                    c.game.sound.play(Sfx::BigExplosion, 0.8f, 0.8f);
-                }
                 if (e.type == EnemyType::Barrel) {
                     kill_enemy(c, i);
                     continue;
@@ -3393,30 +3622,62 @@ void update_enemies(Ctx& c, float dt) {
     }
 }
 
-void update_acids(Ctx& c, float dt) {
+// The squad's fire breaks the heavy ones; whoever they fly over shares the blast.
+void shoot_down(Ctx& c, HostileShot& h) {
     auto& run = c.run;
-    for (auto& a : run.acids) {
-        a.pos += a.vel * dt;
-        if (run.rng.chance(dt * 20.0f)) {
-            particle(run, a.pos, {0, 0}, 0.3f, 6.0f, 1.0f, Color{180, 90, 220, 200}, PDisc, 0.0f);
-        }
-        if (a.deck) {
-            if (a.pos.y < SQUAD_Y) continue;
-            a.alive = false;
-            hurt_squad(c, a.land_x, 34.0f, 0.10f);
-            damage_wall(c, a.damage, {a.pos.x, WALL_BOTTOM});
-            burst(run, a.pos, 10, Color{180, 90, 220, 255}, 180.0f, 5.0f);
-            c.game.sound.play(Sfx::Hit, 0.5f, 0.6f);
+    h.alive = false;
+    run.tally.shot_down++;
+    Color glow_c = hostile_def(h.kind).glow;
+    run.rage = std::min(1.0f, run.rage + 0.015f);
+    shockwave(run, h.pos, 10.0f, 80.0f, 0.3f, glow_c);
+    burst(run, h.pos, 14, glow_c, 260.0f, 6.0f, PStar, 0.5f);
+    if (h.kind == HostileKind::Boulder || h.kind == HostileKind::Rocket) {
+        explode(c, h.pos, 80.0f, squad_power(run) * 0.3f, false, glow_c);
+    } else {
+        c.game.sound.play(Sfx::IceBreak, 0.4f, 1.4f);
+    }
+}
+
+void update_hostiles(Ctx& c, float dt) {
+    auto& run = c.run;
+    run.graze_t = std::max(0.0f, run.graze_t - dt);
+    for (auto& h : run.hostiles) {
+        h.hit_flash = std::max(0.0f, h.hit_flash - dt);
+        if (h.delay > 0.0f) {
+            h.delay -= dt;
+            if (h.delay <= 0.0f) c.game.sound.play(Sfx::ShotHeavy, 0.35f, run.rng.uniform(0.6f, 0.8f));
             continue;
         }
-        if (a.pos.y >= WALL_TOP + 10) {
-            a.alive = false;
-            damage_wall(c, a.damage, a.pos);
-            burst(run, a.pos, 8, Color{180, 90, 220, 255}, 160.0f, 5.0f);
-            c.game.sound.play(Sfx::Hit, 0.4f, 0.6f);
+        h.t += dt;
+        float u = h.progress();
+        if (h.seek > 0.0f && u < SEEK_COMMIT) h.land_x += std::clamp(run.squad_x - h.land_x, -h.seek * dt, h.seek * dt);
+        h.pos = h.at(u);
+        const auto& def = hostile_def(h.kind);
+        if (run.rng.chance(dt * 26.0f))
+            additive_particle(run, h.pos, {run.rng.uniform(-18, 18), -20}, 0.32f, def.size * 0.42f, 1.5f, def.glow,
+                              PGlow, 1.0f);
+        if (u < 1.0f) continue;
+        h.alive = false;
+        bool near = std::abs(h.land_x - run.squad_x) < h.half() + 210.0f;
+        int lost = run.graze_t > 0.0f ? -1 : hurt_squad(c, h.land_x, h.half(), def.share);
+        if (lost > 0) {
+            run.graze_t = 0.55f;
+            if (h.kind == HostileKind::Web) {
+                run.web_t = 1.5f;
+                float_text(run, "WEBBED!", {run.squad_x, SQUAD_Y - 84}, Color{235, 240, 255, 255}, 30.0f, 1.0f);
+            }
+        } else if (lost == 0) {
+            damage_wall(c, def.wall * wall_damage_mult(run), {h.land_x, WALL_BOTTOM});
+            if (near && !h.minor) {
+                learn_dodge(run, h.land_x);
+                reward_dodge(c);
+            }
         }
+        shockwave(run, {h.land_x, SQUAD_Y + 8}, 8.0f, h.half() * 2.2f, 0.28f, def.glow);
+        burst(run, {h.land_x, SQUAD_Y}, 9, def.glow, 220.0f, 5.0f, PStar, 0.4f);
+        c.game.sound.play(Sfx::Hit, 0.5f, 0.6f);
     }
-    std::erase_if(run.acids, [](const Acid& a) { return !a.alive; });
+    std::erase_if(run.hostiles, [](const HostileShot& h) { return !h.alive; });
 }
 
 void spawn_corpses(Run& run, int count) {
@@ -3730,12 +3991,15 @@ TurretTune tune_turret(const Run& run, int slot) {
             break;
         case Link::Incendiary:
             k.incendiary = t.type == TurretType::Cannon;
+            if (t.type == TurretType::Cannon) k.dmg *= 1.3f;
             break;
         case Link::Brittle:
             k.chill = t.type == TurretType::Cannon;
+            if (t.type == TurretType::Cannon) k.dmg *= 1.3f;
             break;
         case Link::Superconductor:
             k.superconductor = t.type == TurretType::Tesla;
+            if (t.type == TurretType::Tesla) k.dmg *= 1.3f;
             break;
         case Link::IonBeam:
             k.ion = t.type == TurretType::Laser;
@@ -3745,6 +4009,7 @@ TurretTune tune_turret(const Run& run, int slot) {
             break;
         case Link::Firebomb:
             k.firebomb = t.type == TurretType::Missile;
+            if (t.type == TurretType::Missile) k.dmg *= 1.3f;
             break;
         case Link::None:
             break;
@@ -3764,7 +4029,7 @@ void lob(Run& run, Vec2 from, Vec2 to, float flight, float dmg, float radius, co
     s.shred = shred;
     s.frost = frost || k.chill;
     s.shards = shards;
-    s.napalm = k.incendiary && run.rng.chance(0.35f);
+    s.napalm = k.incendiary && run.rng.chance(0.5f);
     run.shells.push_back(s);
 }
 
@@ -3800,7 +4065,7 @@ void beam(Ctx& c, Vec2 from, float angle, float width, float dmg, bool crit, boo
         if (struck < 0 && !e.dead) struck = i;
     }
     if (ion && struck >= 0)
-        chain_lightning(c, struck, 5, dmg * 0.35f, run.enemies[static_cast<size_t>(struck)].pos,
+        chain_lightning(c, struck, 6, dmg * 0.8f, run.enemies[static_cast<size_t>(struck)].pos,
                         Color{214, 140, 255, 255}, false);
     Bolt b;
     b.points = {from, from + dir * 1400.0f};
@@ -5062,7 +5327,7 @@ void reroll_cards(Game& game) {
 }
 
 Link slot_link(const Run& run, int left) {
-    if (left < 0 || left + 1 >= TURRET_SLOTS) return Link::None;
+    if (!run.turret_links || left < 0 || left + 1 >= TURRET_SLOTS) return Link::None;
     return turret_link(run.turrets[static_cast<size_t>(left)].type, run.turrets[static_cast<size_t>(left) + 1].type);
 }
 
@@ -5252,8 +5517,13 @@ float safest_squad_x(const Run& run, float want_x) {
     for (const auto& w : run.boss_waves) {
         if ((WALL_TOP - w.pos.y) / w.speed < 1.0f) dangers.push_back({w.pos.x, w.width * 0.5f, 0.6f});
     }
-    for (const auto& a : run.acids) {
-        if (a.deck && a.pos.y > SQUAD_Y - 260.0f) dangers.push_back({a.land_x, 34.0f, 0.3f});
+    for (const auto& h : run.hostiles) {
+        if (h.eta() < 0.9f) dangers.push_back({h.land_x, h.half(), 0.45f});
+    }
+    for (const auto& e : run.enemies) {
+        bool lane = e.telegraph_kind == 1 && e.telegraph_t > 0.0f && e.telegraph_t < 0.75f;
+        if (!e.dead && e.type == EnemyType::Boss && (lane || e.assault == 1))
+            dangers.push_back({e.telegraph_x, e.radius * 1.2f, 1.0f});
     }
     for (const auto& b : run.boss_beams) {
         float dy = WALL_TOP - b.origin.y;
@@ -5641,6 +5911,7 @@ void update_run(Game& game, float real_dt) {
                 run.phase = WavePhase::Break;
                 run.phase_timer = 3.0f;
                 run.strikes.clear();
+                run.hostiles.clear();
                 run.prisms.clear();
                 if (relic_wave(d.wave)) {
                     run.relic_pending = true;
@@ -5710,7 +5981,7 @@ void update_run(Game& game, float real_dt) {
     update_enemies(c, dt);
     update_boss_hazards(c, dt);
     update_strikes(c, dt);
-    update_acids(c, dt);
+    update_hostiles(c, dt);
     update_gates(c, dt);
     update_prisms(c, dt);
     update_loot(c, dt);

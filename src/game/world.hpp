@@ -6,6 +6,7 @@
 #include "game/boss_patterns.hpp"
 #include "game/cards.hpp"
 #include "game/gates.hpp"
+#include "game/hostile.hpp"
 #include "game/oaths.hpp"
 #include "game/relics.hpp"
 #include "game/skills.hpp"
@@ -150,6 +151,14 @@ struct Enemy {
     float poise_max{1.0f};
     float broken_t{};
     float rally_t{};
+    float heat{};    // bosses: see boss_guard_mult
+    float fight_t{}; // seconds since the boss landed
+    int assault{};   // 0 none, 1 running at the wall, 2 stuck in it, 3 leaping back
+    float assault_t{};
+    float exposed_t{}; // overreached: takes full damage, breaks faster
+    float cast_t{};    // winding up a throw
+    float throw_t{};
+    bool leapt{false};
 };
 
 struct Bullet {
@@ -340,15 +349,6 @@ struct SalamaHead {
     int bounces{1};
 };
 
-struct Acid {
-    Vec2 pos{};
-    Vec2 vel{};
-    float damage{};
-    bool alive{true};
-    bool deck{false}; // clears the wall and lands among the soldiers
-    float land_x{};
-};
-
 struct Bolt {
     std::vector<Vec2> points;
     float life{0.18f};
@@ -512,6 +512,9 @@ struct RunStatsTally {
     int cards_taken{};
     int max_combo{};
     int breaks{};
+    int assaults{};
+    int shot_down{};
+    int squad_lost{};
     std::array<int, HERO_COUNT> hero_casts{};
     int dodges{};
     float time{};
@@ -635,7 +638,8 @@ struct Run {
     float web_t{};
     float dodge_cd{};
     float squad_hit_t{};
-    bool director{true}; // off in the probe, whose arms must fight the exact same stream
+    bool director{true};     // off in the probe, whose arms must fight the exact same stream
+    bool turret_links{true}; // off only where the probe measures what links are worth
     Pace pace{Pace::Build};
     float pace_t{};
     float intensity{};
@@ -683,7 +687,9 @@ struct Run {
     float loot_timer{16.0f};
     std::vector<Shell> shells;
     std::vector<SalamaHead> salama_heads;
-    std::vector<Acid> acids;
+    std::vector<HostileShot> hostiles;
+    float graze_t{};    // one shot of a volley can hurt, not all of them at once
+    float dodge_bias{}; // -1..1, the side the player keeps escaping to; late bosses aim there
     std::vector<Bolt> bolts;
     std::vector<Particle> particles;
     std::vector<FloatText> texts;

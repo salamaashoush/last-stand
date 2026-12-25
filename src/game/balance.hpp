@@ -531,6 +531,19 @@ inline float power_hp_mult(float player_power, float start_power, int wave) {
     float ratio = player_power / (std::max(1.0f, start_power) * expected_growth(wave));
     return ratio > 1.0f ? std::pow(ratio, 0.75f) : 1.0f;
 }
+// The shortest a boss fight can be, however strong the player is: long enough to see every move
+// the body has. Damage past that pace is turned aside, except while the boss is broken or has
+// just overreached, so skill still shortens the fight.
+inline float boss_min_seconds(bool mini, bool capstone, DifficultyMode mode) {
+    float base = mini ? 17.0f : capstone ? 34.0f : 27.0f;
+    return base * (mode == DifficultyMode::Recruit ? 0.85f : mode == DifficultyMode::Nightmare ? 1.15f : 1.0f);
+}
+
+// `heat` is the share of its health the boss has lost lately, bled off at the pace above.
+inline float boss_guard_mult(float heat) {
+    return std::exp(-30.0f * std::max(0.0f, heat - 0.04f));
+}
+
 inline float threat_count_mult(float threat) {
     return std::sqrt(threat);
 }

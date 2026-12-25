@@ -52,8 +52,12 @@ mouse, or keyboard).
   **Bullet Hose**, **Ordnance**, and **Elemental** synergies.
 - **A lot to work towards.** A War Tree of 12 keystones and 8 upgrades, soldier levels, hero levels,
   60 ranks, a relic vault, quests, a daily battle, and oaths that make runs harder for more gems.
-- **20 stages, 20 bosses.** Every stage has its own battlefield, hazard and boss. Bosses telegraph
-  their signature move; punish the wind-up to fill the break bar and stun them.
+- **20 stages, 20 bosses.** Every stage has its own battlefield, hazard and boss. Each boss has its
+  own ranged attack and signature move, and charges the wall down a marked lane. Step out of the lane
+  and it is stuck and exposed. Later phases aim for the side you keep dodging to.
+- **The horde shoots back.** Brutes hurl boulders, shield-bearers throw spears, berserkers throw axes
+  and necromancers send skulls after you. Shots with a ring around them can be shot down; the rest
+  land on a marker you can step away from.
 - **Escalating Endless Mode.** Unlocked after Stage 3: shifts realms and twists every 5 waves,
   awards Wall repairs, Gems, and free upgrade cards on 5/10-wave milestones, spawns **Double
   Bosses** from Wave 20+, and tracks live personal-best records.
@@ -102,7 +106,7 @@ libxcursor-dev libxi-dev`.
 ```bash
 make run        # debug build and run
 make release    # optimized build
-make test       # unit tests (48 Catch2 cases)
+make test       # unit tests (52 Catch2 cases)
 make web        # browser build (needs emsdk; set EMSDK if it is not in ~/emsdk)
 make web-serve  # serve build-web on http://localhost:8080
 ```
@@ -121,7 +125,7 @@ Built-in modes make balancing and visual checks fast without playing by hand:
   frame times.
 - `LS_GALLERY=<dir>`: Renders every screen and asset sheet to PNG. `LS_PAGES="10 53"` picks pages.
 - `LS_CLOSEUP=<group>` with `LS_GALLERY`: Renders each asset of a group alone and enlarged. Groups:
-  `icon`, `ui`, `card`, `relic`, `enemy`, `enemyfx`, `boss`, `bossrage`, `miniboss`, `soldier`,
+  `icon`, `ui`, `card`, `relic`, `enemy`, `enemyfx`, `hostile`, `boss`, `bossrage`, `miniboss`, `soldier`,
   `shot`, `turret`, `gate`, `loot`, `kid`, `zone`.
 
 ## Project layout

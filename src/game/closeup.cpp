@@ -3,6 +3,7 @@
 #include "game/ability_art.hpp"
 #include "game/boss_patterns.hpp"
 #include "game/card_art.hpp"
+#include "game/hostile_art.hpp"
 #include "game/kids.hpp"
 #include "game/relic_art.hpp"
 #include "game/render.hpp"
@@ -99,6 +100,19 @@ std::vector<Closeup> closeups(Game& game, std::string_view group) {
                     draw_muzzle(g, c + Vec2{0, 26}, b.unit, 1.0f, 1.3f, t);
                     EndBlendMode();
                 });
+    } else if (group == "hostile") {
+        for (int k = 0; k < static_cast<int>(HostileKind::Count); ++k)
+            add(std::format("{:02}", k), hostile_def(static_cast<HostileKind>(k)).size * 3.0f, [&g, k, t](Vec2 c) {
+                HostileShot h;
+                h.kind = static_cast<HostileKind>(k);
+                h.from = {c.x, c.y - 300};
+                h.land_x = c.x;
+                h.t = 0.8f;
+                h.pos = c;
+                h.max_hp = hostile_def(h.kind).tough;
+                h.hp = h.max_hp * 0.7f;
+                draw_hostile(g, h, t);
+            });
     } else if (group == "turret") {
         for (int k = 1; k <= TURRET_KINDS; ++k)
             for (auto [lv, spec] :

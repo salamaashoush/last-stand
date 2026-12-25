@@ -176,8 +176,12 @@ void page_gates_projectiles(Game& game) {
     shard.radius = 6;
     run.bullets.push_back(shard);
     label(game, "SHARD", 168, 790, 12);
-    run.acids.push_back({{256, 740}, {0, 300}, 1});
-    label(game, "ACID", 256, 790, 12);
+    HostileShot venom;
+    venom.from = venom.pos = {256, 740};
+    venom.land_x = 256;
+    venom.t = 0.4f;
+    run.hostiles.push_back(venom);
+    label(game, "VENOM", 256, 790, 12); // the rest are in LS_CLOSEUP=hostile
     Shell grenade{{344, 830}, {344, 730}, 0.25f, 0.5f, 1, 50, false};
     grenade.grenade = true;
     run.shells.push_back(grenade);

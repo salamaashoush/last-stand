@@ -658,7 +658,7 @@ void draw_boss_bar(Game& game) {
     float k = e.hp / std::max(1.0f, e.max_hp);
     ghost = ghost < 0.0f ? k : std::max(k, ghost - GetFrameTime() * 0.25f);
     float y = 134;
-    bool broken = e.broken_t > 0.0f, window = e.telegraph_t > 0.0f;
+    bool broken = e.broken_t > 0.0f, window = e.telegraph_t > 0.0f || e.exposed_t > 0.0f;
     Vec2 face{74, y + 8};
     Color hot = e.phase3 ? Color{255, 62, 44, 255} : e.phase2 ? Color{246, 86, 40, 255} : Color{222, 46, 52, 255};
 
@@ -695,7 +695,7 @@ void draw_boss_bar(Game& game) {
     draw_boss(g, b, run.theme.biome, face + Vec2{0, 4}, 23, 0, e.flash, e.enraged, game.time, 0, false);
     EndScissorMode();
     text_fit(g, b.name, {392, y - 1}, 19, 500, WHITE);
-    if (!run.boss_casting.empty() && window) {
+    if (!run.boss_casting.empty() && e.telegraph_t > 0.0f) {
         std::string label = run.boss_casting;
         while (!label.empty() && label.back() == '!') label.pop_back();
         ribbon(g, {332, y + 66}, 330, 34, Color{176, 44, 40, 255}, label, 22);
@@ -859,12 +859,12 @@ void render_hud(Game& game) {
         Color c = mix(Color{255, 190, 60, 255}, Color{255, 50, 50, 255}, std::min(1.0f, fi(run.combo) / 300.0f));
         float size = 40 + std::min(26.0f, fi(run.combo) * 0.07f);
         // Top centre is the one column no gate, turret or squad ever covers.
-        Vec2 at{376, run.boss_alive() ? 262.0f : 122.0f};
+        Vec2 at = run.boss_alive() ? Vec2{118, 216} : Vec2{376, 122};
         float w = text_width(g, std::format("{}", run.combo), size);
         icon(g, Icon::Flame, {at.x - w * 0.5f - size * 0.42f, at.y}, size * 0.36f, with_alpha(c, 0.7f + 0.3f * k),
              game.time);
         text(g, std::format("{}", run.combo), at, size, with_alpha(c, 0.6f + 0.4f * k));
-        DrawRectangleRec({360 - 40 * k, at.y + size * 0.5f, 80 * k, 4}, with_alpha(c, 0.9f));
+        DrawRectangleRec({at.x - 16 - 40 * k, at.y + size * 0.5f, 80 * k, 4}, with_alpha(c, 0.9f));
     }
     if (live) {
         draw_boss_bar(game);

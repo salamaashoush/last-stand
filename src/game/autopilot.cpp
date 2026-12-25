@@ -229,17 +229,23 @@ int run_headless(int runs) {
         int steps = 0;
         float boss_time = 0.0f;
         int last_boss_kills = 0;
+        auto mark = game.run->tally;
         while (!game.run->finished && steps < 60 * 60 * 30) {
             autopilot_update(game, dt);
             update_run(game, dt);
             game.run->pending_decals.clear();
             if (game.run->boss_alive()) {
+                if (boss_time == 0.0f) mark = game.run->tally;
                 boss_time += dt;
             }
             if (game.run->tally.bosses > last_boss_kills) {
-                TraceLog(LOG_INFO, "AP boss_killed stage=%d wave=%d fight_sec=%.1f", game.run->stage, game.run->wave,
-                         boss_time);
-                boss_time = 0.0f;
+                const auto& t = game.run->tally;
+                TraceLog(LOG_INFO,
+                         "AP boss_killed stage=%d wave=%d fight_sec=%.1f assaults=%d wall=%.3f lost=%d shot_down=%d",
+                         game.run->stage, game.run->wave, boss_time, t.assaults - mark.assaults,
+                         (t.wall_damage_taken - mark.wall_damage_taken) / game.run->stats.wall_max,
+                         t.squad_lost - mark.squad_lost, t.shot_down - mark.shot_down);
+                boss_time = game.run->boss_alive() ? boss_time : 0.0f;
                 last_boss_kills = game.run->tally.bosses;
             }
             steps++;

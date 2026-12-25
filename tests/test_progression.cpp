@@ -1,4 +1,6 @@
+#include "game/balance.hpp"
 #include "game/boss_patterns.hpp"
+#include "game/hostile.hpp"
 #include "game/meta.hpp"
 #include "game/save.hpp"
 #include "game/theme.hpp"
@@ -186,4 +188,71 @@ TEST_CASE("heroes level through use and stop at their cap", "[skills]") {
     CHECK(hero_level(1000000) == HERO_MAX_LEVEL);
     for (int l = 1; l < HERO_MAX_LEVEL; ++l) CHECK(hero_power(l + 1) > hero_power(l));
     for (int i = 0; i < SKILL_COUNT; ++i) CHECK(static_cast<int>(SKILL_DEFS[static_cast<size_t>(i)].id) == i);
+}
+
+TEST_CASE("boss volleys always leave somewhere to stand and time to get there", "[bosses]") {
+    Rng rng{21};
+    constexpr float W = static_cast<float>(VIRTUAL_W);
+    for (int body = 0; body < BOSS_BODY_COUNT; ++body) {
+        for (int phase = 1; phase <= 3; ++phase) {
+            for (float squad : {60.0f, 250.0f, 360.0f, 520.0f, 680.0f}) {
+                auto volley = boss_volley(static_cast<BossBody>(body), {360, 370}, squad, phase, rng);
+                REQUIRE_FALSE(volley.empty());
+                for (const auto& at : volley) {
+                    CHECK(at.flight >= 1.5f);
+                    std::vector<std::pair<float, float>> hit;
+                    for (const auto& s : volley) {
+                        if (std::abs(s.eta() - at.eta()) < 0.15f)
+                            hit.push_back({s.land_x - s.half(), s.land_x + s.half()});
+                    }
+                    std::ranges::sort(hit);
+                    float edge = 0.0f, gap = 0.0f;
+                    for (auto [lo, hi] : hit) {
+                        gap = std::max(gap, lo - edge);
+                        edge = std::max(edge, hi);
+                    }
+                    gap = std::max(gap, W - edge);
+                    INFO("body " << body << " phase " << phase << " squad " << squad);
+                    CHECK(gap >= DECK_MIN_GAP);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("a shot lands exactly where its marker said", "[bosses]") {
+    HostileShot s;
+    s.from = {500, 300};
+    s.land_x = 140;
+    s.bow = 200;
+    s.sway = 120;
+    CHECK(std::abs(s.at(0.0f).x - 500.0f) < 0.01f);
+    CHECK(std::abs(s.at(1.0f).x - 140.0f) < 0.01f);
+    CHECK(std::abs(s.at(1.0f).y - SQUAD_Y) < 0.01f);
+}
+
+TEST_CASE("a boss cannot be burst down before its shortest fight", "[bosses]") {
+    for (float raw : {0.05f, 0.2f, 1.0f, 4.0f}) { // share of its health dealt per second
+        for (bool mini : {true, false}) {
+            float least = boss_min_seconds(mini, false, DifficultyMode::Veteran);
+            float hp = 1.0f, heat = 0.0f, t = 0.0f;
+            constexpr float dt = 1.0f / 60.0f;
+            while (hp > 0.0f && t < 200.0f) {
+                float dmg = raw * dt * boss_guard_mult(heat);
+                hp -= dmg;
+                heat = std::max(0.0f, heat + dmg - dt / least);
+                t += dt;
+            }
+            INFO("raw " << raw << " mini " << mini);
+            CHECK(t >= least * 0.65f);
+            // A player who is merely strong enough is never slowed down.
+            if (raw <= 1.0f / least) CHECK(t <= 1.2f / raw);
+        }
+    }
+}
+
+TEST_CASE("ordinary enemies share a small allowance of shots", "[bosses]") {
+    CHECK(throw_allowance(1, 1, 1) == 0);
+    for (int stage = 1; stage <= 20; ++stage)
+        for (int wave = 1; wave <= 10; ++wave) CHECK(throw_allowance(stage, wave, 2) <= 6);
 }
