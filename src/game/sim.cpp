@@ -281,9 +281,12 @@ void death_fx(Run& run, Vec2 pos, float radius, Color body, Color blood, bool bi
 }
 
 void kill_enemy(Ctx& c, int idx);
+void damage_loot(Ctx& c, Loot& f, float dmg);
+void break_loot(Ctx& c, Loot& f);
 float squad_power(const Run& run);
 Enemy& spawn_enemy(Run& run, const SpawnEvent& ev);
 void damage_wall(Ctx& c, float amount, Vec2 at);
+void charge_gate(Ctx& c, Gate& g, float levels);
 void chain_lightning(Ctx& c, int first, int count, float dmg, Vec2 origin, Color color, bool can_crit);
 void spawn_coins(Run& run, Vec2 pos, int value);
 int nearest_enemy(const Run& run, Vec2 p, float max_dist, int exclude);
@@ -512,7 +515,9 @@ void damage_enemy(Ctx& c, int idx, float dmg, bool crit, bool status, float knoc
     e.flash = 0.09f;
     e.hurt = std::min(1.0f, e.hurt + 0.35f);
     float eff_knock = knock * formation_knock_mult(c.run.formation) * c.run.synergies.knock_mult();
-    e.knock += eff_knock * (1.0f - e.knock_resist);
+    float shove = eff_knock * (1.0f - e.knock_resist) * std::max(0.0f, 1.0f - e.shoved / SHOVE_LIMIT);
+    e.knock += shove;
+    e.shoved += shove;
     c.run.tally.damage_dealt += dmg;
     if (status) {
         if (s.burn_ratio > 0.0f) {
@@ -572,6 +577,9 @@ void explode(Ctx& c, Vec2 pos, float radius, float dmg, bool status, Color tint,
         float rr = radius + e.radius;
         if ((e.pos - pos).length_sq() < rr * rr) hits[hit_n++] = i;
     });
+    for (auto& f : c.run.loot) {
+        if (f.alive && f.pos.distance_to(pos) < radius + LOOT_SIZE * 0.5f) damage_loot(c, f, dmg * 0.6f);
+    }
     for (int k = 0; k < hit_n; ++k) {
         int i = hits[k];
         auto& e = c.run.enemies[static_cast<size_t>(i)];
@@ -1022,11 +1030,16 @@ float effective_total_dps(const Run& run) {
         float td = turret_damage(t.type, t.level, d.stage) * run.stats.turret_damage_mult;
         float iv = std::max(0.05f, turret_interval(t.type, t.level) / run.stats.turret_rate_mult);
         float mult = 1.0f;
-        if (t.type == TurretType::Cannon && t.level >= 5) mult = 1.8f;
-        if (t.type == TurretType::Missile) mult = t.level >= 5 ? 3.5f : t.level >= 3 ? 2.6f : 1.5f;
-        if (t.type == TurretType::Laser && t.level >= 5) mult = 1.7f;
-        if (t.type == TurretType::Frost && t.level >= 5) mult = 1.8f;
-        if (t.type == TurretType::Tesla && t.level >= 5) mult = 1.8f;
+        if (t.spec > 0) {
+            const auto& sp = turret_spec(t.type, t.spec);
+            mult = sp.damage_mult / sp.interval_mult;
+        }
+        if (t.type == TurretType::Cannon && t.level >= 5) mult *= 1.8f;
+        if (t.type == TurretType::Missile)
+            mult *= t.spec == 2 ? 0.8f : t.spec == 1 ? 4.4f : t.level >= 5 ? 3.5f : t.level >= 3 ? 2.6f : 1.5f;
+        if (t.type == TurretType::Laser && t.level >= 5) mult *= 1.7f;
+        if (t.type == TurretType::Frost && t.level >= 5) mult *= 1.8f;
+        if (t.type == TurretType::Tesla && t.level >= 5) mult *= 1.8f;
         dps += (td / iv) * mult;
     }
     int ability_levels = 0;
@@ -1467,6 +1480,14 @@ void fire_squad(Ctx& c, float dt) {
                          true,
                          false,
                          false};
+                for (auto& g : run.gates) {
+                    if (g.alive && std::abs(g.x - origin.x) < g.w * 0.5f) {
+                        charge_gate(
+                            c, g,
+                            run.stats.gate_growth * static_cast<float>(run.stats.multishot) /
+                                shots_per_level(shots_per_second(run) * static_cast<float>(run.stats.multishot)));
+                    }
+                }
                 run.shells.push_back(sh);
                 continue;
             }
@@ -1616,6 +1637,7 @@ void break_loot(Ctx& c, Loot& f) {
             for (auto& t : run.turrets) {
                 if (t.level < TURRET_MAX_LEVEL) {
                     t.level++;
+                    if (t.level >= TURRET_SPEC_LEVEL && t.spec == 0) t.spec = run.rng.range(1, 2);
                     break;
                 }
             }
@@ -1637,11 +1659,43 @@ void break_loot(Ctx& c, Loot& f) {
     }
 }
 
+// Every third of its strength lost spills coins; the last third pays out and goes off like a bomb.
+void damage_loot(Ctx& c, Loot& f, float dmg) {
+    auto& run = c.run;
+    if (!f.alive || dmg <= 0.0f) return;
+    f.hp -= dmg;
+    f.hit_flash = 0.06f;
+    if (run.shot_sound_cd <= 0.02f) {
+        bool glassy = f.lock == LockKind::Ice || f.lock == LockKind::Crystal;
+        c.game.sound.play(glassy ? Sfx::IceHit : Sfx::Hit, 0.25f,
+                          run.rng.uniform(0.9f, 1.2f) * (f.lock == LockKind::Cage ? 1.6f : 1.0f));
+    }
+    int due = static_cast<int>((1.0f - std::max(0.0f, f.hp / f.max_hp)) * 3.0f);
+    while (f.leaks < std::min(due, 2)) {
+        f.leaks++;
+        spawn_coins(run, f.pos, 6 + 3 * difficulty_for(run).stage);
+        for (int i = 0; i < 8; ++i) gib(run, f.pos, lock_color(f.lock), 4.0f, 190.0f, 220.0f, 0.7f);
+        add_shake(run, 3.0f);
+    }
+    if (f.hp > 0.0f) return;
+    Vec2 at = f.pos;
+    break_loot(c, f);
+    if (!f.goblin) explode(c, at, 125.0f, squad_power(run) * 0.7f, true, brighten(lock_color(f.lock), 0.2f), true);
+}
+
 void spawn_loot(Ctx& c) {
     auto& run = c.run;
     auto d = difficulty_for(run);
     Loot f;
-    f.pos = {run.rng.uniform(70.0f, VIRTUAL_W - 70.0f), HUD_TOP - LOOT_SIZE};
+    f.uid = run.next_uid++;
+    f.goblin = run.rng.chance(0.3f);
+    f.pos = {run.rng.uniform(90.0f, VIRTUAL_W - 90.0f), HUD_TOP - LOOT_SIZE};
+    f.ground_y = run.rng.uniform(410.0f, 690.0f);
+    if (f.goblin) {
+        f.run_dir = run.rng.chance(0.5f) ? 1.0f : -1.0f;
+        f.pos = {f.run_dir > 0 ? -40.0f : VIRTUAL_W + 40.0f, run.rng.uniform(400.0f, 660.0f)};
+        f.ground_y = f.pos.y;
+    }
     f.seed = run.rng.uniform(0, 100);
     f.lock = run.theme.lock;
     int roll = run.rng.range(0, 99);
@@ -1667,7 +1721,7 @@ void spawn_loot(Ctx& c) {
         f.kind = LootKind::Gems;
         f.amount = 2 + d.stage;
     }
-    f.hp = f.max_hp = std::max(60.0f, squad_power(run) * 4.0f);
+    f.hp = f.max_hp = std::max(50.0f, squad_power(run) * (f.goblin ? 1.3f : 2.6f));
     run.loot.push_back(f);
 }
 
@@ -1683,24 +1737,118 @@ void update_loot(Ctx& c, float dt) {
     }
     for (auto& f : run.loot) {
         if (!f.alive) continue;
-        f.pos.y += LOOT_SPEED * dt;
         f.hit_flash = std::max(0.0f, f.hit_flash - dt);
-        if (f.pos.y + LOOT_SIZE * 0.5f >= WALL_TOP - 4.0f) {
+        if (f.goblin) {
+            // Sprints across in dashes, laughing. Whatever is in the sack leaves with it.
+            float dash = 0.55f + 0.75f * std::max(0.0f, std::sin(run.time * 2.6f + f.seed));
+            f.pos.x += f.run_dir * 150.0f * dash * dt;
+            f.pos.y = f.ground_y + std::sin(run.time * 1.7f + f.seed) * 46.0f;
+            if ((f.run_dir > 0 && f.pos.x > VIRTUAL_W + 60.0f) || (f.run_dir < 0 && f.pos.x < -60.0f)) f.alive = false;
+            continue;
+        }
+        if (f.pos.y < f.ground_y) {
+            f.pos.y = std::min(f.ground_y, f.pos.y + LOOT_SPEED * dt);
+            f.pos.x += std::sin(run.time * 2.0f + f.seed) * 16.0f * dt;
+            if (f.pos.y >= f.ground_y) {
+                add_shake(run, 4.0f);
+                for (int i = 0; i < 9; ++i)
+                    particle(run, f.pos + Vec2{run.rng.uniform(-34, 34), 34},
+                             {run.rng.uniform(-90, 90), run.rng.uniform(-60, -10)}, 0.5f, 8.0f, 22.0f,
+                             Color{200, 184, 156, 150}, PSmoke, 2.0f);
+            }
+            continue;
+        }
+        f.life -= dt;
+        if (f.life <= 0.0f) {
             f.alive = false;
-            float crash = run.stats.wall_max * 0.06f;
-            damage_wall(c, crash, {f.pos.x, WALL_TOP});
-            add_shake(run, 9.0f);
-            float_text(run, std::format("CRASH -{:.0f}", crash), f.pos, Color{255, 120, 100, 255}, 30.0f);
-            for (int i = 0; i < 10; ++i) gib(run, f.pos, lock_color(f.lock), 4.0f, 180.0f, 160.0f, 0.6f);
-            c.game.sound.play(Sfx::IceHit, 0.5f, 0.6f);
+            for (int i = 0; i < 10; ++i) gib(run, f.pos, darken(lock_color(f.lock), 0.2f), 4.0f, 120.0f, 120.0f, 0.5f);
         }
     }
     std::erase_if(run.loot, [](const Loot& f) { return !f.alive; });
 }
 
+void refract(Run& run, Bullet& b, Prism& p) {
+    b.prism = static_cast<uint8_t>(p.kind) + 1;
+    p.pulse = 1.0f;
+    switch (p.kind) {
+    case PrismKind::Split:
+        if (run.bullets.size() + run.new_bullets.size() < BULLET_SOFT_CAP) {
+            for (float side : {-0.15f, 0.15f}) {
+                Bullet twin = b;
+                float cs = std::cos(side), sn = std::sin(side);
+                twin.vel = {b.vel.x * cs - b.vel.y * sn, b.vel.x * sn + b.vel.y * cs};
+                twin.damage *= 0.6f;
+                run.new_bullets.push_back(twin);
+            }
+        }
+        break;
+    case PrismKind::Blast:
+        b.splash = std::max(b.splash, 0.0f) + 46.0f;
+        break;
+    case PrismKind::Frost:
+        b.damage *= 1.2f;
+        break;
+    case PrismKind::Rail:
+        b.pierce += 4;
+        b.damage *= 1.25f;
+        b.vel = b.vel * 1.4f;
+        break;
+    case PrismKind::Seek:
+        b.ricochet += 2;
+        b.damage *= 1.15f;
+        break;
+    case PrismKind::Count:
+        break;
+    }
+}
+
+void charge_gate(Ctx& c, Gate& g, float levels) {
+    auto& run = c.run;
+    g.hit_flash = 0.06f;
+    bool was_good = g.state.good();
+    if (gate_charge(g.state, levels) == 0) return;
+    g.pulse = 1.0f;
+    bool purified = !was_good && g.state.good();
+    Color col = purified         ? Color{255, 220, 110, 255}
+                : g.state.cursed ? Color{255, 170, 70, 255}
+                                 : Color{130, 220, 255, 255};
+    c.game.sound.play(purified || g.state.maxed() ? Sfx::GateGood : Sfx::GateTick, purified ? 0.8f : 0.45f,
+                      0.9f + 0.12f * static_cast<float>(g.state.level));
+    burst(run, {g.x, g.y}, purified ? 26 : 9, col, purified ? 340.0f : 180.0f, 5.0f, PStar, 0.5f);
+    if (purified) {
+        shockwave(run, {g.x, g.y}, 20.0f, 170.0f, 0.4f, col);
+        add_shake(run, 5.0f);
+    }
+}
+
+void update_prisms(Ctx& c, float dt) {
+    auto& run = c.run;
+    auto d = difficulty_for(run);
+    if (run.phase == WavePhase::Fighting && (d.wave >= 2 || run.stage > 1)) {
+        run.prism_timer -= dt;
+        if (run.prism_timer <= 0.0f && run.prisms.empty()) {
+            run.prism_timer = run.rng.uniform(17.0f, 24.0f);
+            Prism p;
+            p.kind = static_cast<PrismKind>(run.rng.range(0, static_cast<int>(PrismKind::Count) - 1));
+            p.pos = {run.rng.uniform(150.0f, VIRTUAL_W - 150.0f), run.rng.uniform(700.0f, 800.0f)};
+            p.seed = run.rng.uniform(0, 6);
+            run.prisms.push_back(p);
+            c.game.sound.play(Sfx::Gem, 0.5f, 1.3f);
+        }
+    }
+    for (auto& p : run.prisms) {
+        p.t += dt;
+        p.pulse = std::max(0.0f, p.pulse - dt * 5.0f);
+        p.pos.x = std::clamp(p.pos.x + std::cos(p.t * 0.55f + p.seed) * 62.0f * dt, p.w * 0.5f + 8.0f,
+                             VIRTUAL_W - p.w * 0.5f - 8.0f);
+    }
+    std::erase_if(run.prisms, [](const Prism& p) { return p.t > p.life; });
+}
+
 void update_bullets(Ctx& c, float dt) {
     auto& run = c.run;
-    int hpp = hits_per_point(shots_per_second(run) * static_cast<float>(run.stats.multishot));
+    float per_shot = run.stats.gate_growth * (has_oath(run.oaths, Oath::CruelGates) ? 0.5f : 1.0f) /
+                     shots_per_level(shots_per_second(run) * static_cast<float>(run.stats.multishot));
     for (auto& b : run.bullets) {
         if (!b.alive) continue;
         b.prev = b.pos;
@@ -1762,43 +1910,37 @@ void update_bullets(Ctx& c, float dt) {
         }
 
         if (!b.shard && !b.phantom) {
-            for (auto& f : run.loot) {
-                if (!f.alive) continue;
-                if (std::abs(b.pos.x - f.pos.x) < LOOT_SIZE * 0.5f && std::abs(b.pos.y - f.pos.y) < LOOT_SIZE * 0.5f) {
-                    b.alive = false;
-                    f.hp -= b.damage;
-                    f.hit_flash = 0.06f;
-                    if (run.rng.chance(0.25f)) {
-                        particle(run, b.pos, {run.rng.uniform(-90, 90), run.rng.uniform(40, 120)}, 0.3f, 3.0f, 1.0f,
-                                 lock_color(f.lock), PDisc, 3.0f, 300.0f);
-                    }
-                    if (run.shot_sound_cd <= 0.02f) {
-                        bool glassy = f.lock == LockKind::Ice || f.lock == LockKind::Crystal;
-                        c.game.sound.play(glassy ? Sfx::IceHit : Sfx::Hit, 0.25f,
-                                          run.rng.uniform(0.9f, 1.2f) * (f.lock == LockKind::Cage ? 1.6f : 1.0f));
-                    }
-                    if (f.hp <= 0.0f) break_loot(c, f);
-                    break;
-                }
+            // Prisms rewrite a shot once, as it crosses the frame.
+            for (auto& p : run.prisms) {
+                if (b.prism != 0 || b.prev.y < p.pos.y || b.pos.y > p.pos.y || std::abs(b.pos.x - p.pos.x) > p.w * 0.5f)
+                    continue;
+                refract(run, b, p);
             }
-            if (!b.alive) continue;
+            // Gates take a charge from every shot and let it fly on into the horde.
             for (auto& g : run.gates) {
-                if (!g.alive) continue;
-                if (std::abs(b.pos.x - g.x) < g.w * 0.5f && std::abs(b.pos.y - g.y) < GATE_H * 0.5f) {
+                if (!g.alive || b.gate_uid == g.uid) continue;
+                if (std::abs(b.pos.x - g.x) > g.w * 0.5f || std::abs(b.pos.y - g.y) > GATE_H * 0.5f) continue;
+                b.gate_uid = g.uid;
+                charge_gate(c, g, per_shot);
+            }
+            // Crates throw shots back at whatever stands closest, so cracking one is never wasted fire.
+            for (auto& f : run.loot) {
+                if (!f.alive || b.crate_uid == f.uid) continue;
+                if (std::abs(b.pos.x - f.pos.x) > LOOT_SIZE * 0.5f || std::abs(b.pos.y - f.pos.y) > LOOT_SIZE * 0.5f)
+                    continue;
+                b.crate_uid = f.uid;
+                damage_loot(c, f, b.damage);
+                if (b.flame) break;
+                int near = nearest_enemy(run, b.pos, 250.0f, -1);
+                if (near < 0) {
                     b.alive = false;
-                    g.hit_flash = 0.06f;
-                    int prev_val = g.state.value;
-                    if (gate_hit(g.state, hpp, run.stats.gate_growth, run.soldiers)) {
-                        g.pulse = 1.0f;
-                        bool flipped = !g.state.red && prev_val <= 0 && g.state.value > 0;
-                        c.game.sound.play(flipped ? Sfx::GateGood : Sfx::GateTick, flipped ? 0.5f : 0.35f,
-                                          g.state.value > 0 ? 1.25f : 0.9f);
-                        if (flipped) {
-                            burst(run, {g.x, g.y}, 10, Color{120, 255, 180, 255}, 180.0f, 4.5f, PStar, 0.45f);
-                        }
-                    }
-                    break;
+                } else {
+                    b.vel = (run.enemies[static_cast<size_t>(near)].pos - b.pos).normalized() * b.vel.length();
+                    b.damage *= 0.75f;
+                    b.life = std::max(b.life, 0.35f);
+                    spark_streak(run, b.pos, b.vel * 0.3f, 0.12f, 2.6f, Color{255, 236, 170, 255});
                 }
+                break;
             }
             if (!b.alive) continue;
         }
@@ -1856,6 +1998,7 @@ void update_bullets(Ctx& c, float dt) {
                 te.burn_timer = 2.4f;
                 te.burn_dps = std::max(te.burn_dps, final_dmg * 4.2f);
             }
+            if (b.prism == static_cast<uint8_t>(PrismKind::Frost) + 1) apply_frost(run, te, 0.4f, 1.3f);
             if (b.cryo) {
                 apply_frost(run, te, 0.35f, 1.0f);
                 burst(run, hit_pos, 3, Color{160, 235, 255, 255}, 110.0f, 3.0f, PStar, 0.25f);
@@ -2944,6 +3087,8 @@ void update_enemies(Ctx& c, float dt) {
                       (e.rally_t > 0.0f ? 1.75f : 1.0f);
         e.rally_t = std::max(0.0f, e.rally_t - dt);
         e.pos.y -= e.knock * dt * 6.0f;
+        // Footing comes back slower than a foe walks, so rapid fire can stagger but never pin it.
+        e.shoved = std::max(0.0f, e.shoved - e.speed * 0.55f * dt);
         e.knock *= std::exp(-10.0f * dt);
         float stop_line = run.collapse_t > 0.5f ? VIRTUAL_H + 200.0f : WALL_TOP - e.radius * 0.55f;
         e.hurt = std::max(0.0f, e.hurt - dt * 5.0f);
@@ -3379,28 +3524,22 @@ void update_collapse(Ctx& c, float dt) {
 
 void apply_gate_to_squad(Ctx& c, Gate& g) {
     auto& run = c.run;
+    int v = g.state.value();
     if (gate_is_stat(g.state.kind)) {
-        float k = 1.0f + static_cast<float>(g.state.value) / 100.0f;
-        const char* stat_name = "DAMAGE";
-        if (g.state.kind == GateKind::Rate) {
+        float k = 1.0f + static_cast<float>(v) / 100.0f;
+        if (g.state.kind == GateKind::Rate)
             run.stats.fire_rate *= k;
-            stat_name = "FIRE RATE";
-        } else if (g.state.kind == GateKind::Power) {
+        else if (g.state.kind == GateKind::Power)
             run.stats.damage *= k;
-            stat_name = "DAMAGE";
-        } else if (g.state.kind == GateKind::Crit) {
-            run.stats.crit_chance =
-                std::clamp(run.stats.crit_chance + static_cast<float>(g.state.value) / 100.0f, 0.02f, 0.95f);
-            stat_name = "CRIT";
-        } else {
+        else if (g.state.kind == GateKind::Crit)
+            run.stats.crit_chance = std::clamp(run.stats.crit_chance + static_cast<float>(v) / 100.0f, 0.02f, 0.95f);
+        else
             run.stats.turret_damage_mult = std::max(0.5f, run.stats.turret_damage_mult * k);
-            stat_name = "TURRETS";
-        }
         run.tally.gates_taken++;
         Vec2 at{run.squad_x, SQUAD_Y - 40};
-        bool up = g.state.value >= 0;
-        float_text(run, std::format("{}{}% {}", up ? "+" : "", g.state.value, stat_name), at,
-                   up ? Color{120, 255, 140, 255} : Color{255, 90, 90, 255}, 40.0f, 1.3f);
+        bool up = v >= 0;
+        float_text(run, std::format("{}{}%", up ? "+" : "", v), at,
+                   up ? Color{120, 255, 140, 255} : Color{255, 90, 90, 255}, 44.0f, 1.2f);
         c.game.sound.play(up ? Sfx::GateGood : Sfx::GateBad, 0.9f);
         if (!up) add_shake(run, 8.0f);
         burst(run, at, 20, up ? Color{120, 255, 160, 255} : Color{255, 80, 80, 255}, 280.0f, 6.0f, PStar, 0.6f);
@@ -3441,27 +3580,22 @@ void update_gates(Ctx& c, float dt) {
         if (run.gate_timer <= 0.0f) {
             auto d = difficulty_for(run);
             run.gate_timer = run.rng.uniform(10.0f, 13.0f);
-            int lanes = (d.wave >= 6 && run.rng.chance(0.4f)) ? 3 : 2;
+            int lanes = (d.wave >= 4 && run.rng.chance(0.4f)) ? 3 : 2;
             auto row = roll_gate_row(run.rng, d.wave, run.soldiers, lanes);
-            if (has_oath(run.oaths, Oath::CruelGates)) {
-                for (auto& st : row) {
-                    if (st.kind != GateKind::Mul && st.value < 0) st.value *= 2;
-                }
-            }
-            float lane_w = static_cast<float>(VIRTUAL_W) / static_cast<float>(lanes);
             run.gate_rows++;
             for (int i = 0; i < lanes; ++i) {
                 Gate g;
                 g.state = row[static_cast<size_t>(i)];
-                g.x = lane_w * (static_cast<float>(i) + 0.5f);
+                g.x = lanes == 2 ? (i == 0 ? 164.0f : 556.0f) : 124.0f + static_cast<float>(i) * 236.0f;
                 g.y = HUD_TOP - GATE_H;
-                g.w = lane_w - 22.0f;
+                g.w = lanes == 2 ? 214.0f : 176.0f;
                 g.row = run.gate_rows;
+                g.uid = run.next_uid++;
                 run.gates.push_back(g);
             }
             if (!run.gate_hint_shown && run.stage == 1 && !c.game.meta.tutorial_done) {
                 run.gate_hint_shown = true;
-                run.hint = "YOU MUST PASS ONE GATE!\nSHOOT IT TO RAISE ITS NUMBER";
+                run.hint = "SHOOT A GATE TO CHARGE IT\nTHEN STAND UNDER IT";
                 run.hint_timer = 5.0f;
             }
         }
@@ -3475,8 +3609,9 @@ void update_gates(Ctx& c, float dt) {
     for (auto& g : run.gates) {
         if (!g.alive || g.y + GATE_H * 0.5f < WALL_TOP - 6.0f) continue;
         Gate* chosen = nullptr;
+        // Standing in the open between two gates takes neither.
         for (auto& o : run.gates) {
-            if (!o.alive || o.row != g.row) continue;
+            if (!o.alive || o.row != g.row || std::abs(o.x - run.squad_x) > o.w * 0.5f + 26.0f) continue;
             if (!chosen || std::abs(o.x - run.squad_x) < std::abs(chosen->x - run.squad_x)) chosen = &o;
         }
         if (chosen && run.phase != WavePhase::Lost && run.collapse_t < 0.0f && run.soldiers > 0) {
@@ -3486,7 +3621,7 @@ void update_gates(Ctx& c, float dt) {
             if (!o.alive || o.row != g.row) continue;
             o.alive = false;
             bool picked = &o == chosen;
-            Color col = o.state.red ? Color{255, 90, 90, 255} : Color{90, 200, 255, 255};
+            Color col = o.state.good() ? Color{90, 200, 255, 255} : Color{255, 90, 90, 255};
             for (int k = 0; k < (picked ? 24 : 8); ++k) {
                 particle(run, {o.x + run.rng.uniform(-o.w / 2, o.w / 2), o.y},
                          {run.rng.uniform(-80, 80), run.rng.uniform(-160, -40)}, 0.6f, 7.0f, 0.0f, col, PDisc, 2.0f,
@@ -3565,15 +3700,281 @@ void chain_lightning(Ctx& c, int first, int count, float dmg, Vec2 origin, Color
     run.bolts.push_back(std::move(bolt));
 }
 
+// Everything that shapes one turret's shot: level, mastery, neighbours, run-wide bonuses.
+struct TurretTune {
+    float dmg, interval, range;
+    bool incendiary{}, chill{}, superconductor{}, ion{}, painted{}, firebomb{};
+};
+
+TurretTune tune_turret(const Run& run, int slot) {
+    const auto& t = run.turrets[static_cast<size_t>(slot)];
+    const auto& def = turret_def(t.type);
+    TurretTune k{turret_damage(t.type, t.level, difficulty_for(run).stage) * run.stats.turret_damage_mult,
+                 turret_interval(t.type, t.level) / run.stats.turret_rate_mult, def.range};
+    if (t.spec > 0) {
+        const auto& sp = turret_spec(t.type, t.spec);
+        k.dmg *= sp.damage_mult;
+        k.interval *= sp.interval_mult;
+    }
+    if (t.type == TurretType::Flamer && t.spec == 1) k.range *= 1.45f;
+    if (t.overdrive_t > 0.0f) k.interval /= 2.5f;
+    for (int side : {slot - 1, slot}) {
+        switch (slot_link(run, side)) {
+        case Link::Battery:
+            k.interval /= 1.2f;
+            break;
+        case Link::Incendiary:
+            k.incendiary = t.type == TurretType::Cannon;
+            break;
+        case Link::Brittle:
+            k.chill = t.type == TurretType::Cannon;
+            break;
+        case Link::Superconductor:
+            k.superconductor = t.type == TurretType::Tesla;
+            break;
+        case Link::IonBeam:
+            k.ion = t.type == TurretType::Laser;
+            break;
+        case Link::PaintedTarget:
+            k.painted = t.type == TurretType::Missile;
+            break;
+        case Link::Firebomb:
+            k.firebomb = t.type == TurretType::Missile;
+            break;
+        case Link::None:
+            break;
+        }
+    }
+    return k;
+}
+
+void lob(Run& run, Vec2 from, Vec2 to, float flight, float dmg, float radius, const TurretTune& k, bool shred,
+         bool frost = false, bool shards = false) {
+    Shell s;
+    s.from = from;
+    s.to = to;
+    s.duration = flight;
+    s.damage = dmg;
+    s.radius = radius;
+    s.shred = shred;
+    s.frost = frost || k.chill;
+    s.shards = shards;
+    s.napalm = k.incendiary && run.rng.chance(0.35f);
+    run.shells.push_back(s);
+}
+
+void launch_rocket(Run& run, Vec2 from, float angle, int target, Vec2 to, float dmg, float radius, bool shred,
+                   bool cluster, bool fire) {
+    Shell m;
+    m.from = m.pos = from;
+    m.to = to;
+    m.vel = Vec2{std::cos(angle), std::sin(angle)} * 310.0f;
+    m.duration = 2.4f;
+    m.damage = dmg;
+    m.radius = radius;
+    m.shred = shred;
+    m.missile = true;
+    m.target = target;
+    m.cluster = cluster;
+    m.napalm = fire;
+    run.shells.push_back(m);
+}
+
+void beam(Ctx& c, Vec2 from, float angle, float width, float dmg, bool crit, bool shred, bool ion, Color col) {
+    auto& run = c.run;
+    Vec2 dir{std::cos(angle), std::sin(angle)};
+    int struck = -1;
+    for (int i = 0; i < static_cast<int>(run.enemies.size()); ++i) {
+        auto& e = run.enemies[static_cast<size_t>(i)];
+        if (e.dead || e.burrowed) continue;
+        float along = (e.pos - from).dot(dir);
+        float reach = e.radius + width;
+        if (along < 0.0f || (from + dir * along - e.pos).length_sq() >= reach * reach) continue;
+        if (shred) e.armor = std::max(0.0f, e.armor - 0.15f);
+        damage_enemy(c, i, dmg, crit, false, 30.0f, true, true);
+        if (struck < 0 && !e.dead) struck = i;
+    }
+    if (ion && struck >= 0)
+        chain_lightning(c, struck, 5, dmg * 0.35f, run.enemies[static_cast<size_t>(struck)].pos,
+                        Color{214, 140, 255, 255}, false);
+    Bolt b;
+    b.points = {from, from + dir * 1400.0f};
+    b.color = col;
+    b.width = width;
+    b.life = b.max_life = 0.32f;
+    run.bolts.push_back(std::move(b));
+}
+
+void fire_turret(Ctx& c, Turret& t, const TurretTune& k, Vec2 pos, Vec2 muzzle) {
+    auto& run = c.run;
+    const auto& target = run.enemies[static_cast<size_t>(t.target)];
+    Vec2 tp = target.pos;
+    float speed = target.at_wall ? 0.0f : target.speed;
+    float lv = static_cast<float>(t.level);
+    bool aegis = run.stats.aegis_wall;
+    bool apex = t.level >= 5;
+    Vec2 dir{std::cos(t.aim), std::sin(t.aim)};
+    t.recoil = 1.0f;
+    switch (t.type) {
+    case TurretType::Cannon: {
+        bool mortar = t.spec == 1, gatling = t.spec == 2;
+        float flight = mortar ? 0.8f : gatling ? 0.2f : 0.55f;
+        float rad = (64.0f + 8.0f * lv + (aegis ? 18.0f : 0.0f)) * (mortar ? 1.55f : gatling ? 0.5f : 1.0f);
+        Vec2 to = tp + Vec2{0, speed * flight};
+        if (gatling) to += Vec2{run.rng.uniform(-16, 16), run.rng.uniform(-16, 16)};
+        int shells = 1 + (apex ? 1 : 0) + (aegis ? 1 : 0);
+        for (int q = 0; q < shells; ++q) {
+            Vec2 off = q == 0 ? Vec2{} : Vec2{run.rng.uniform(-60, 60), run.rng.uniform(-44, 44)};
+            lob(run, muzzle, to + off, flight + 0.08f * static_cast<float>(q), k.dmg * (q == 0 ? 1.0f : 0.7f), rad, k,
+                t.level >= 3);
+        }
+        c.game.sound.play(gatling ? Sfx::ShotHeavy : Sfx::Cannon,
+                          gatling  ? 0.25f
+                          : mortar ? 0.6f
+                                   : 0.45f,
+                          run.rng.uniform(0.9f, 1.1f) * (mortar ? 0.75f : 1.0f));
+        if (!gatling || run.rng.chance(0.4f))
+            particle(run, muzzle, dir * 60.0f, 0.5f, 10.0f, mortar ? 44.0f : 26.0f, Color{200, 200, 200, 150}, PSmoke,
+                     3.0f);
+        break;
+    }
+    case TurretType::Tesla: {
+        bool storm = t.spec == 1, over = t.spec == 2;
+        int arcs = over ? 2 : tesla_chains(t.level) + (storm ? 6 : 0) + (aegis ? 2 : 0) + (k.superconductor ? 4 : 0);
+        if (over) {
+            auto& e = run.enemies[static_cast<size_t>(t.target)];
+            if (e.type == EnemyType::Boss && !e.is_clone && e.broken_t <= 0.0f)
+                e.poise = std::min(e.poise_max * 0.98f, e.poise + e.poise_max * 0.07f);
+            if (e.type != EnemyType::Boss) e.freeze_timer = std::max(e.freeze_timer, 0.9f);
+            shockwave(run, tp, 10.0f, 130.0f, 0.3f, Color{170, 220, 255, 230});
+            add_shake(run, 4.0f);
+        }
+        chain_lightning(c, t.target, arcs, k.dmg, pos + TESLA_ORB,
+                        over ? Color{220, 240, 255, 255} : Color{140, 210, 255, 255}, apex);
+        if (k.superconductor) {
+            g_grid.query(tp, 130.0f, [&](int i) {
+                auto& e = run.enemies[static_cast<size_t>(i)];
+                if (!e.dead && e.pos.distance_to(tp) < 130.0f) apply_frost(run, e, 0.4f, 0.8f);
+            });
+        }
+        if (apex) explode(c, tp, 105.0f, k.dmg * 0.7f, false, Color{130, 215, 255, 255});
+        c.game.sound.play(Sfx::Zap, over ? 0.7f : 0.4f, run.rng.uniform(0.9f, 1.2f) * (over ? 0.6f : 1.0f));
+        break;
+    }
+    case TurretType::Flamer: {
+        bool dragon = t.spec == 1, furnace = t.spec == 2;
+        float cone = std::cos((dragon ? 30.0f : furnace ? 180.0f : 22.0f) * DEG + (aegis ? 0.1f : 0.0f));
+        float reach = furnace ? 270.0f + 14.0f * lv : k.range;
+        float burn = t.level >= 5 ? 6.5f : t.level >= 3 ? 5.2f : 4.0f;
+        bool cooked = false;
+        g_grid.query(pos, reach, [&](int i) {
+            auto& e = run.enemies[static_cast<size_t>(i)];
+            if (e.dead || e.burrowed) return;
+            Vec2 to = e.pos - pos;
+            float dist = to.length();
+            if (dist > reach + e.radius || dist < 1.0f || (to * (1.0f / dist)).dot(dir) < cone) return;
+            e.burn_timer = t.level >= 3 ? 2.8f : 2.0f;
+            e.burn_dps = std::max(e.burn_dps, k.dmg * burn);
+            cooked = true;
+            damage_enemy(c, i, k.dmg, false, false, 2.0f, false);
+        });
+        if (furnace) {
+            if (cooked) run.wall_hp = std::min(run.stats.wall_max, run.wall_hp + run.stats.wall_max * 0.0004f);
+            for (int q = 0; q < 3; ++q) {
+                float a = run.rng.uniform(-PI, 0.0f);
+                additive_particle(run, pos + Vec2{std::cos(a), std::sin(a)} * 40.0f,
+                                  Vec2{std::cos(a), std::sin(a)} * reach * 1.9f, 0.5f, 14.0f, 40.0f,
+                                  Color{255, static_cast<unsigned char>(run.rng.range(90, 170)), 40, 190}, PFire, 0.8f);
+            }
+        } else {
+            for (int q = 0; q < 4; ++q) {
+                float a = t.aim + run.rng.uniform(-1.0f, 1.0f) * (dragon ? 0.4f : 0.25f),
+                      spd = run.rng.uniform(400, 560);
+                particle(run, muzzle, {std::cos(a) * spd, std::sin(a) * spd}, reach / spd, 9.0f, dragon ? 46.0f : 34.0f,
+                         Color{255, static_cast<unsigned char>(run.rng.range(110, 200)), 40, 220}, PFire, 0.5f);
+            }
+        }
+        t.flame_timer -= k.interval;
+        if (t.flame_timer <= 0.0f) {
+            t.flame_timer = 0.22f;
+            c.game.sound.play(Sfx::Flame, 0.25f, run.rng.uniform(0.8f, 1.2f));
+            if ((dragon || apex) && run.rng.chance(0.24f) && run.zones.size() < 10) {
+                Vec2 at = furnace ? pos + Vec2{run.rng.uniform(-150, 150), run.rng.uniform(-200, -90)}
+                                  : muzzle + dir * run.rng.uniform(120.0f, reach * 0.8f);
+                run.zones.push_back(
+                    {ZoneKind::NapalmPool,
+                     {std::clamp(at.x, 40.0f, VIRTUAL_W - 40.0f), std::clamp(at.y, HUD_TOP + 60.0f, WALL_TOP - 40.0f)},
+                     68.0f,
+                     3.6f,
+                     3.6f,
+                     0.0f,
+                     run.rng.uniform(0, 100),
+                     true});
+            }
+        }
+        break;
+    }
+    case TurretType::Laser: {
+        bool prism = t.spec == 1, lance = t.spec == 2;
+        Color col = lance ? Color{255, 200, 230, 255} : turret_def(t.type).color;
+        float w = (14.0f + (t.level >= 3 ? 6.0f : 0.0f) + (aegis ? 8.0f : 0.0f)) * (lance ? 1.7f : 1.0f);
+        for (int q = prism ? -1 : 0; q <= (prism ? 1 : 0); ++q)
+            beam(c, muzzle, t.aim + 0.24f * static_cast<float>(q), w, k.dmg * (apex ? 1.4f : 1.0f), apex, t.level >= 3,
+                 k.ion, col);
+        add_shake(run, lance ? 8.0f : 4.0f);
+        shockwave(run, muzzle, 10.0f, lance ? 110.0f : 60.0f, 0.22f, with_alpha(col, 0.8f));
+        c.game.sound.play(Sfx::Laser, lance ? 0.75f : 0.5f, lance ? 0.7f : 1.0f);
+        break;
+    }
+    case TurretType::Frost: {
+        bool blizzard = t.spec == 1, shatter = t.spec == 2;
+        float rad = (74.0f + 10.0f * lv + (aegis ? 20.0f : 0.0f)) * (blizzard ? 1.6f : 1.0f);
+        Vec2 to = tp + Vec2{0, speed * 0.35f};
+        for (int q = 0; q < (apex ? 2 : 1); ++q) {
+            Vec2 off = q == 0 ? Vec2{} : Vec2{run.rng.uniform(-60, 60), run.rng.uniform(-40, 40)};
+            lob(run, muzzle, to + off, 0.5f + 0.08f * static_cast<float>(q), k.dmg * (q == 0 ? 1.0f : 0.75f), rad, k,
+                true, true, shatter || apex);
+        }
+        if (shatter) {
+            g_grid.query(tp, rad, [&](int i) {
+                auto& e = run.enemies[static_cast<size_t>(i)];
+                if (!e.dead && e.pos.distance_to(tp) < rad + e.radius)
+                    e.corrode_timer = std::max(e.corrode_timer, 3.0f);
+            });
+        }
+        c.game.sound.play(Sfx::IceBreak, 0.4f, blizzard ? 0.9f : 1.3f);
+        burst(run, muzzle, 6, Color{140, 235, 255, 255}, 120.0f, 4.0f, PStar, 0.3f);
+        break;
+    }
+    case TurretType::Missile: {
+        bool swarm = t.spec == 1, nuke = t.spec == 2;
+        int n = nuke ? 1 : (swarm ? 8 : apex ? 6 : t.level >= 3 ? 4 : 2) + (aegis ? 1 : 0);
+        float rad = (52.0f + 6.0f * lv) * (nuke ? 2.5f : 1.0f);
+        float dmg = k.dmg * (nuke ? 1.0f : apex ? 0.56f : 0.7f) * (k.painted ? 1.5f : 1.0f);
+        for (int q = 0; q < n; ++q) {
+            float f = n == 1 ? 0.0f : static_cast<float>(q) / static_cast<float>(n - 1) - 0.5f;
+            launch_rocket(run, muzzle + Vec2{-dir.y, dir.x} * (f * 20.0f), t.aim + f * (swarm ? 1.5f : 0.85f), t.target,
+                          tp, dmg, rad, t.level >= 3, apex, k.firebomb && run.rng.chance(nuke ? 1.0f : 0.2f));
+        }
+        c.game.sound.play(Sfx::Cannon, nuke ? 0.7f : 0.42f, nuke ? 0.6f : run.rng.uniform(1.25f, 1.45f));
+        particle(run, muzzle, dir * 40.0f, 0.45f, 12.0f, 28.0f, Color{225, 210, 195, 170}, PSmoke, 2.5f);
+        break;
+    }
+    case TurretType::None:
+    case TurretType::Count:
+        break;
+    }
+}
+
 void update_turrets(Ctx& c, float dt) {
     auto& run = c.run;
-    auto d = difficulty_for(run);
     for (int s = 0; s < TURRET_SLOTS; ++s) {
         auto& t = run.turrets[static_cast<size_t>(s)];
         if (t.type == TurretType::None) continue;
         Vec2 pos = turret_pos(s);
-        const auto& def = turret_def(t.type);
         t.recoil = std::max(0.0f, t.recoil - dt * 5.0f);
+        t.ult_flash = std::max(0.0f, t.ult_flash - dt);
+        t.overdrive_t = std::max(0.0f, t.overdrive_t - dt);
         if (t.jam_timer > 0.0f) {
             t.jam_timer = std::max(0.0f, t.jam_timer - dt);
             if (run.rng.chance(dt * 12.0f)) {
@@ -3583,187 +3984,24 @@ void update_turrets(Ctx& c, float dt) {
             }
             continue;
         }
-        t.overdrive_t = std::max(0.0f, t.overdrive_t - dt);
-        t.cooldown -= dt * run.stats.turret_rate_mult * (t.overdrive_t > 0.0f ? 2.5f : 1.0f);
-        if (t.target >= 0 &&
-            (t.target >= static_cast<int>(run.enemies.size()) || run.enemies[static_cast<size_t>(t.target)].dead ||
-             run.enemies[static_cast<size_t>(t.target)].burrowed ||
-             run.enemies[static_cast<size_t>(t.target)].entering ||
-             run.enemies[static_cast<size_t>(t.target)].phase_ghost_t > 0.0f)) {
-            t.target = -1;
-        }
-        if (t.target == -1 || t.type == TurretType::Laser || t.type == TurretType::Cannon ||
-            t.type == TurretType::Frost || t.type == TurretType::Missile) {
-            float t_range = (t.type == TurretType::Flamer && t.level >= 5) ? def.range * 1.25f : def.range;
-            t.target = pick_front_enemy(run, pos, t_range);
-        }
+        t.cooldown -= dt;
+        TurretTune k = tune_turret(run, s);
+        t.target = pick_front_enemy(run, pos, k.range);
         if (t.target == -1) continue;
-        const auto& target = run.enemies[static_cast<size_t>(t.target)];
-        Vec2 dir = target.pos - pos;
-        float want = std::atan2(dir.y, dir.x);
-        float diff = std::remainder(want - t.aim, 2 * PI);
+        if (t.charge < 1.0f) {
+            // Fighting is what charges the ultimate; standing idle is not.
+            t.charge = std::min(1.0f, t.charge + dt / (30.0f - 2.0f * static_cast<float>(t.level)));
+            if (t.charge >= 1.0f) {
+                c.game.sound.play(Sfx::LevelUp, 0.4f, 1.5f);
+                shockwave(run, pos, 16.0f, 110.0f, 0.35f, turret_def(t.type).color);
+            }
+        }
+        Vec2 dir = run.enemies[static_cast<size_t>(t.target)].pos - pos;
+        float diff = std::remainder(std::atan2(dir.y, dir.x) - t.aim, 2 * PI);
         t.aim += diff * std::min(1.0f, dt * 12.0f);
         if (t.cooldown > 0.0f) continue;
-        float dmg = turret_damage(t.type, t.level, d.stage) * run.stats.turret_damage_mult;
-        t.cooldown = turret_interval(t.type, t.level);
-        Vec2 muzzle = pos + Vec2{std::cos(t.aim), std::sin(t.aim)} * TURRET_BARREL;
-        switch (t.type) {
-        case TurretType::Cannon: {
-            float flight = 0.55f;
-            Vec2 lead = target.at_wall ? target.pos : target.pos + Vec2{0, target.speed * flight};
-            float rad = 64.0f + 8.0f * static_cast<float>(t.level) + (t.level >= 3 ? 22.0f : 0.0f) +
-                        (run.stats.aegis_wall ? 18.0f : 0.0f);
-            bool shred = t.level >= 3;
-            int shells = 1 + (t.level >= 5 ? 1 : 0) + (run.stats.aegis_wall ? 1 : 0);
-            for (int k = 0; k < shells; ++k) {
-                Vec2 aim_to = k == 0 ? lead : lead + Vec2{run.rng.uniform(-46, 46), run.rng.uniform(-34, 34)};
-                float d_scale = k == 0 ? 1.0f : 0.72f;
-                run.shells.push_back({muzzle, aim_to, 0.0f, flight + 0.07f * static_cast<float>(k), dmg * d_scale, rad,
-                                      false, false, false, false, shred, false});
-            }
-            t.recoil = 1.0f;
-            c.game.sound.play(Sfx::Cannon, 0.45f, run.rng.uniform(0.9f, 1.1f));
-            particle(run, muzzle, Vec2{std::cos(t.aim), std::sin(t.aim)} * 60.0f, 0.5f, 10.0f, 30.0f,
-                     Color{200, 200, 200, 160}, PSmoke, 3.0f);
-            break;
-        }
-        case TurretType::Tesla: {
-            int chains = tesla_chains(t.level) + (t.level >= 3 ? 2 : 0) + (run.stats.aegis_wall ? 2 : 0);
-            Vec2 target_p = target.pos;
-            chain_lightning(c, t.target, chains, dmg, pos + TESLA_ORB, Color{140, 210, 255, 255}, t.level >= 5);
-            if (t.level >= 3 && !run.enemies[static_cast<size_t>(t.target)].dead) {
-                auto& te = run.enemies[static_cast<size_t>(t.target)];
-                te.slow_timer = std::max(te.slow_timer, 1.1f);
-                te.slow_factor = std::min(te.slow_factor, 0.72f);
-            }
-            if (t.level >= 5) {
-                // Lv5 Apex: Electric Storm Nova around the strike zone!
-                shockwave(run, target_p, 18.0f, 115.0f, 0.28f, Color{150, 225, 255, 215});
-                explode(c, target_p, 105.0f, dmg * 0.85f, false, Color{130, 215, 255, 255}, false, false, false);
-            }
-            c.game.sound.play(Sfx::Zap, 0.4f, run.rng.uniform(0.9f, 1.2f));
-            break;
-        }
-        case TurretType::Flamer: {
-            Vec2 fdir = Vec2{std::cos(t.aim), std::sin(t.aim)};
-            float cone_deg = (t.level >= 5   ? 32.0f
-                              : t.level >= 3 ? 27.0f
-                                             : 20.0f) +
-                             (run.stats.aegis_wall ? 6.0f : 0.0f);
-            float cone = std::cos(cone_deg * DEG);
-            float reach = t.level >= 5 ? def.range * 1.25f : def.range;
-            float burn_mult = t.level >= 5 ? 6.5f : t.level >= 3 ? 5.2f : 4.0f;
-            g_grid.query(pos, reach, [&](int i) {
-                auto& e = run.enemies[static_cast<size_t>(i)];
-                if (e.dead || e.burrowed) return;
-                Vec2 to = e.pos - pos;
-                float rr = reach + e.radius;
-                float dsq = to.length_sq();
-                if (dsq > rr * rr || dsq < 1.0f) return;
-                if ((to * (1.0f / std::sqrt(dsq))).dot(fdir) < cone) return;
-                e.burn_timer = t.level >= 3 ? 2.8f : 2.0f;
-                e.burn_dps = std::max(e.burn_dps, dmg * burn_mult);
-                damage_enemy(c, i, dmg, false, false, 2.0f, false);
-            });
-            for (int k = 0; k < (t.level >= 3 ? 4 : 3); ++k) {
-                float a = t.aim + run.rng.uniform(-cone_deg * 0.6f, cone_deg * 0.6f) * DEG;
-                float spd = run.rng.uniform(380, 520);
-                particle(run, muzzle, {std::cos(a) * spd, std::sin(a) * spd}, reach / spd, 8.0f, 34.0f,
-                         Color{255, static_cast<unsigned char>(run.rng.range(110, 200)), 40, 220}, PFire, 0.5f);
-            }
-            t.flame_timer -= dt;
-            if (t.flame_timer <= 0.0f) {
-                t.flame_timer = 0.22f;
-                c.game.sound.play(Sfx::Flame, 0.25f, run.rng.uniform(0.8f, 1.2f));
-                if (t.level >= 5 && run.rng.chance(0.22f) && run.zones.size() < 10) {
-                    Vec2 pool_at = muzzle + fdir * run.rng.uniform(110.0f, 250.0f);
-                    pool_at.y = std::clamp(pool_at.y, HUD_TOP + 60.0f, WALL_TOP - 40.0f);
-                    run.zones.push_back(
-                        {ZoneKind::NapalmPool, pool_at, 72.0f, 3.6f, 3.6f, 0.0f, run.rng.uniform(0, 100), true});
-                }
-            }
-            break;
-        }
-        case TurretType::Laser: {
-            Vec2 ldir = Vec2{std::cos(t.aim), std::sin(t.aim)};
-            Vec2 end = muzzle + ldir * 1400.0f;
-            float beam_w = (t.level >= 3 ? 20.0f : 14.0f) + (run.stats.aegis_wall ? 8.0f : 0.0f);
-            bool hyper = t.level >= 5;
-            float beam_dmg = hyper ? dmg * 1.4f : dmg;
-            for (int i = 0; i < static_cast<int>(run.enemies.size()); ++i) {
-                auto& e = run.enemies[static_cast<size_t>(i)];
-                if (e.dead || e.burrowed) continue;
-                Vec2 to = e.pos - muzzle;
-                float along = to.dot(ldir);
-                if (along < 0) continue;
-                Vec2 closest = muzzle + ldir * along;
-                float rr = e.radius + beam_w;
-                if ((closest - e.pos).length_sq() < rr * rr) {
-                    if (t.level >= 3) e.armor = std::max(0.0f, e.armor - 0.15f);
-                    damage_enemy(c, i, beam_dmg, hyper, false, 30.0f, true, true);
-                }
-            }
-            Bolt beam;
-            beam.points = {muzzle, end};
-            beam.color = hyper ? Color{255, 110, 195, 255} : def.color;
-            beam.width = beam_w;
-            beam.life = beam.max_life = 0.32f;
-            run.bolts.push_back(beam);
-            if (hyper) shockwave(run, muzzle, 10.0f, 70.0f, 0.22f, Color{255, 120, 200, 210});
-            t.recoil = 1.0f;
-            add_shake(run, hyper ? 6.0f : 4.0f);
-            c.game.sound.play(Sfx::Laser, 0.5f);
-            break;
-        }
-        case TurretType::Frost: {
-            float flight = 0.5f;
-            Vec2 lead = target.at_wall ? target.pos : target.pos + Vec2{0, target.speed * flight * 0.7f};
-            float rad = 74.0f + 10.0f * static_cast<float>(t.level) + (t.level >= 3 ? 16.0f : 0.0f) +
-                        (run.stats.aegis_wall ? 20.0f : 0.0f);
-            int shells = t.level >= 5 ? 2 : 1;
-            for (int k = 0; k < shells; ++k) {
-                Vec2 aim_to = k == 0 ? lead : lead + Vec2{run.rng.uniform(-48, 48), run.rng.uniform(-32, 32)};
-                run.shells.push_back({muzzle, aim_to, 0.0f, flight + 0.08f * static_cast<float>(k),
-                                      dmg * (k == 0 ? 1.0f : 0.75f), rad, false, false, true, false, true,
-                                      t.level >= 5});
-            }
-            t.recoil = 1.0f;
-            c.game.sound.play(Sfx::IceBreak, 0.4f, 1.3f);
-            burst(run, muzzle, 6, Color{140, 235, 255, 255}, 120.0f, 4.0f, PStar, 0.3f);
-            break;
-        }
-        case TurretType::Missile: {
-            int rockets = (t.level >= 5 ? 6 : t.level >= 3 ? 4 : 2) + (run.stats.aegis_wall ? 1 : 0);
-            float rad = 52.0f + 6.0f * static_cast<float>(t.level);
-            float r_dmg = dmg * (t.level >= 5 ? 0.56f : t.level >= 3 ? 0.65f : 0.78f);
-            for (int k = 0; k < rockets; ++k) {
-                float frac = rockets == 1 ? 0.0f : (static_cast<float>(k) / static_cast<float>(rockets - 1) - 0.5f);
-                float a = t.aim + frac * 0.85f;
-                Vec2 launch = muzzle + Vec2{-std::sin(t.aim), std::cos(t.aim)} * (frac * 18.0f);
-                Shell ms;
-                ms.from = launch;
-                ms.to = target.pos;
-                ms.pos = launch;
-                ms.vel = Vec2{std::cos(a), std::sin(a)} * 310.0f;
-                ms.duration = 2.4f;
-                ms.damage = r_dmg;
-                ms.radius = rad;
-                ms.shred = t.level >= 3;
-                ms.missile = true;
-                ms.target = t.target;
-                ms.cluster = t.level >= 5;
-                run.shells.push_back(ms);
-            }
-            t.recoil = 1.0f;
-            c.game.sound.play(Sfx::Cannon, 0.42f, run.rng.uniform(1.25f, 1.45f));
-            particle(run, muzzle, Vec2{std::cos(t.aim), std::sin(t.aim)} * 40.0f, 0.45f, 12.0f, 28.0f,
-                     Color{225, 210, 195, 170}, PSmoke, 2.5f);
-            break;
-        }
-        case TurretType::None:
-        case TurretType::Count:
-            break;
-        }
+        t.cooldown = k.interval;
+        fire_turret(c, t, k, pos, pos + Vec2{std::cos(t.aim), std::sin(t.aim)} * TURRET_BARREL);
     }
 }
 
@@ -3805,7 +4043,11 @@ void update_shells(Ctx& c, float dt) {
             bool hit = (s.target >= 0 && dist <= hit_r) || s.t >= s.duration || s.pos.y < HUD_TOP - 40.0f;
             if (hit) {
                 s.t = s.duration;
-                explode(c, s.pos, s.radius, s.damage, false, Color{255, 120, 65, 255}, false, s.shred, false);
+                explode(c, s.pos, s.radius, s.damage, false, Color{255, 120, 65, 255}, s.radius > 110.0f, s.shred,
+                        false);
+                if (s.napalm)
+                    run.zones.push_back({ZoneKind::NapalmPool, s.pos, std::min(110.0f, s.radius * 0.9f), 3.2f, 3.2f,
+                                         0.0f, run.rng.uniform(0, 100), true});
                 if (s.cluster) {
                     for (int k = 0; k < 2; ++k) {
                         Vec2 cp = s.pos + Vec2{run.rng.uniform(-42, 42), run.rng.uniform(-38, 38)};
@@ -3839,6 +4081,9 @@ void update_shells(Ctx& c, float dt) {
                         run.new_bullets.push_back(sh);
                     }
                 }
+                if (s.napalm)
+                    run.zones.push_back(
+                        {ZoneKind::NapalmPool, s.to, s.radius * 0.8f, 3.0f, 3.0f, 0.0f, run.rng.uniform(0, 100), true});
             } else {
                 explode(c, s.to, s.radius, s.damage, s.grenade,
                         s.napalm ? Color{255, 95, 190, 255} : Color{255, 150, 60, 255}, s.bomb, s.grenade || s.shred,
@@ -4811,25 +5056,128 @@ void reroll_cards(Game& game) {
     game.sound.play(Sfx::CardPick, 0.6f, 1.3f);
 }
 
-void build_or_upgrade(Game& game, int slot, TurretType type) {
+Link slot_link(const Run& run, int left) {
+    if (left < 0 || left + 1 >= TURRET_SLOTS) return Link::None;
+    return turret_link(run.turrets[static_cast<size_t>(left)].type, run.turrets[static_cast<size_t>(left) + 1].type);
+}
+
+bool fire_ultimate(Game& game, int slot) {
+    auto& run = *game.run;
+    auto& t = run.turrets[static_cast<size_t>(slot)];
+    if (t.type == TurretType::None || t.charge < 1.0f || t.jam_timer > 0.0f || run.phase == WavePhase::Lost)
+        return false;
+    bool any =
+        std::ranges::any_of(run.enemies, [](const Enemy& e) { return !e.dead && !e.entering && e.pos.y > HUD_TOP; });
+    if (!any) return false;
+    Ctx c{game, run};
+    TurretTune k = tune_turret(run, slot);
+    // Masteries trade rate for damage; an ultimate is paid at the turret's full weight either way.
+    float dmg = turret_damage(t.type, t.level, difficulty_for(run).stage) * run.stats.turret_damage_mult;
+    Vec2 pos = turret_pos(slot);
+    Color col = turret_def(t.type).color;
+    t.charge = 0.0f;
+    t.ult_flash = 0.6f;
+    t.recoil = 1.0f;
+    run.zoom_kick = std::max(run.zoom_kick, 0.6f);
+    add_shake(run, 12.0f);
+    shockwave(run, pos, 20.0f, 320.0f, 0.45f, col);
+    Vec2 crowd = densest_point(run, 150.0f);
+    switch (t.type) {
+    case TurretType::Cannon:
+        for (int i = 0; i < 12; ++i) {
+            Vec2 to{44.0f + 57.0f * static_cast<float>(i),
+                    std::clamp(crowd.y + run.rng.uniform(-70, 70), HUD_TOP + 40.0f, WALL_TOP - 50.0f)};
+            lob(run, pos, to, 0.45f + 0.07f * static_cast<float>(i), dmg * 2.6f, 98.0f, k, true);
+        }
+        game.sound.play(Sfx::Cannon, 1.0f, 0.7f);
+        break;
+    case TurretType::Tesla: {
+        int first = nearest_enemy(run, crowd, 400.0f, -1);
+        for (int i = 0; i < 3 && first >= 0; ++i)
+            chain_lightning(c, first, 28, dmg * 2.4f, {crowd.x + 90.0f * static_cast<float>(i - 1), HUD_TOP},
+                            Color{190, 230, 255, 255}, true);
+        run.flash = std::max(run.flash, 0.25f);
+        game.sound.play(Sfx::Zap, 1.0f, 0.5f);
+        break;
+    }
+    case TurretType::Flamer:
+        for (int i = 0; i < 7; ++i)
+            run.zones.push_back({ZoneKind::NapalmPool,
+                                 {54.0f + 102.0f * static_cast<float>(i), WALL_TOP - 130.0f},
+                                 78.0f,
+                                 6.0f,
+                                 6.0f,
+                                 0.0f,
+                                 run.rng.uniform(0, 100),
+                                 true});
+        for (int i = 0; i < static_cast<int>(run.enemies.size()); ++i) {
+            auto& e = run.enemies[static_cast<size_t>(i)];
+            if (e.dead || e.pos.y < WALL_TOP - 330.0f) continue;
+            e.knock += 130.0f * (1.0f - e.knock_resist * 0.7f);
+            e.at_wall = false;
+            e.burn_timer = 4.0f;
+            e.burn_dps = std::max(e.burn_dps, dmg * 14.0f);
+            damage_enemy(c, i, dmg * 24.0f, false, false, 0.0f);
+        }
+        game.sound.play(Sfx::Flame, 1.0f, 0.6f);
+        break;
+    case TurretType::Laser:
+        for (int i = -4; i <= 4; ++i)
+            beam(c, pos, -PI * 0.5f + 0.17f * static_cast<float>(i), 20.0f, dmg * 2.2f, true, true, k.ion, col);
+        game.sound.play(Sfx::Laser, 1.0f, 0.6f);
+        break;
+    case TurretType::Frost:
+        for (int i = 0; i < static_cast<int>(run.enemies.size()); ++i) {
+            auto& e = run.enemies[static_cast<size_t>(i)];
+            if (e.dead || e.entering || e.phase_invuln > 0.0f) continue;
+            if (e.type == EnemyType::Boss)
+                apply_frost(run, e, 0.35f, 20.0f);
+            else
+                e.freeze_timer = std::max(e.freeze_timer, 3.2f);
+            burst(run, e.pos, 2, Color{190, 244, 255, 255}, 120.0f, 4.0f, PStar, 0.5f);
+            damage_enemy(c, i, dmg * 2.0f, false, false, 0.0f);
+        }
+        for (int r = 0; r < 3; ++r)
+            shockwave(run, pos, 30.0f, 700.0f + 240.0f * static_cast<float>(r), 0.7f + 0.15f * static_cast<float>(r),
+                      Color{170, 240, 255, 210});
+        game.sound.play(Sfx::IceBreak, 1.0f, 0.5f);
+        break;
+    case TurretType::Missile:
+        for (int i = 0; i < 18; ++i)
+            launch_rocket(run, pos, -PI * 0.5f + (static_cast<float>(i) / 17.0f - 0.5f) * 2.4f, -1, crowd, dmg * 1.1f,
+                          78.0f, true, false, k.firebomb && i % 4 == 0);
+        game.sound.play(Sfx::Cannon, 1.0f, 1.3f);
+        break;
+    case TurretType::None:
+    case TurretType::Count:
+        break;
+    }
+    return true;
+}
+
+void build_or_upgrade(Game& game, int slot, TurretType type, int spec) {
     auto& run = *game.run;
     auto& t = run.turrets[static_cast<size_t>(slot)];
     if (!turret_unlocked(type, run.unlocked_stage)) return;
     if (t.type != TurretType::None && t.type != type) return;
     if (t.level >= TURRET_MAX_LEVEL) return;
+    if (t.level + 1 == TURRET_SPEC_LEVEL && t.spec == 0 && spec != 1 && spec != 2) return;
     int cost = turret_upgrade_cost(type, t.level, run.turret_cost_mult);
     if (run.coins < cost) return;
     run.coins -= cost;
     t.type = type;
     t.level++;
+    if (t.level == TURRET_SPEC_LEVEL && t.spec == 0) t.spec = spec;
     t.cooldown = 0.3f;
     game.meta.record(Lifetime::TurretsBuilt, t.level == 1 ? 1 : 0);
     game.sound.play(Sfx::Build, 0.9f);
     Vec2 p = turret_pos(slot);
     burst(run, p, 20, Color{255, 230, 120, 255}, 260.0f, 5.0f, PStar, 0.6f);
     particle(run, p, {}, 0.4f, 20.0f, 90.0f, Color{255, 255, 200, 200}, PRing, 0.0f);
-    float_text(run, t.level == 1 ? "BUILT!" : std::format("LEVEL {}", t.level), p + Vec2{0, -50},
-               Color{255, 230, 120, 255}, 30.0f);
+    float_text(run,
+               t.level == TURRET_SPEC_LEVEL ? std::string(turret_spec(t.type, t.spec).name)
+                                            : std::format("LV {}", t.level),
+               p + Vec2{0, -50}, Color{255, 230, 120, 255}, 30.0f);
 }
 
 void sell_turret(Game& game, int slot) {
@@ -5288,6 +5636,7 @@ void update_run(Game& game, float real_dt) {
                 run.phase = WavePhase::Break;
                 run.phase_timer = 3.0f;
                 run.strikes.clear();
+                run.prisms.clear();
                 if (relic_wave(d.wave)) {
                     run.relic_pending = true;
                     run.card_delay = 0.9f;
@@ -5358,6 +5707,7 @@ void update_run(Game& game, float real_dt) {
     update_strikes(c, dt);
     update_acids(c, dt);
     update_gates(c, dt);
+    update_prisms(c, dt);
     update_loot(c, dt);
     update_turrets(c, dt);
     update_shells(c, dt);

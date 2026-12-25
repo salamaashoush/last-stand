@@ -64,24 +64,23 @@ void autopilot_update(Game& game, float dt) {
     }
     const Gate* target = nullptr;
     if (row != -1) {
-        float best = -1e9f;
-        float sps = static_cast<float>(std::min(run.soldiers, 40)) * run.stats.fire_rate *
-                    static_cast<float>(run.stats.multishot);
-        int hpp = hits_per_point(sps);
+        // Camping a gate lands roughly half the squad's shots in it on the way down.
+        float best = 0.0f;
         float time_left = std::max(0.0f, (WALL_TOP - row_y) / GATE_SPEED);
         for (const auto& g : run.gates) {
             if (g.row != row) continue;
-            int shots = static_cast<int>(sps * time_left * 0.5f);
-            GateState future = gate_after_hits(g.state, shots, hpp, run.stats.gate_growth, run.soldiers);
-            float score = static_cast<float>(apply_gate(run.soldiers, future));
-            if (gate_is_stat(future.kind)) {
-                score = static_cast<float>(run.soldiers) * (1.0f + static_cast<float>(future.value) / 100.0f);
-            }
+            GateState then = g.state;
+            gate_charge(then, time_left * 0.5f / GATE_SECONDS_PER_LEVEL * run.stats.gate_growth);
+            float score = gate_is_stat(then.kind) ? static_cast<float>(then.value()) / 100.0f
+                                                  : static_cast<float>(apply_gate(run.soldiers, then) - run.soldiers) /
+                                                        static_cast<float>(std::max(8, run.soldiers)) * 0.7f;
             if (score > best) {
                 best = score;
                 target = &g;
             }
         }
+        // Nothing worth taking: slip through the open middle.
+        if (!target && time_left < 1.2f) run.squad_target_x = VIRTUAL_W * 0.5f;
     }
     // Urgency: anything close to the wall outranks gate farming, like a real player would.
     float threat_x = 0.0f;
@@ -123,6 +122,9 @@ void autopilot_update(Game& game, float dt) {
             if (run.coins > overdrive_cost(run) * 2) overdrive_turret(game, s);
         }
     }
+    if (run.intensity > 0.3f || run.boss_alive()) {
+        for (int s = 0; s < TURRET_SLOTS; ++s) fire_ultimate(game, s);
+    }
 
     // Smart tactical formation switching: Wedge against bosses, Guard when wall is low, Line otherwise.
     Formation want_form = run.wall_hp < run.stats.wall_max * 0.45f ? Formation::Guard
@@ -147,7 +149,7 @@ void autopilot_update(Game& game, float dt) {
                                                                                              : fallback[s];
         TurretType type = t.type == TurretType::None ? pref : t.type;
         if (t.level < TURRET_MAX_LEVEL && run.coins >= turret_upgrade_cost(type, t.level, run.turret_cost_mult) + 20) {
-            build_or_upgrade(game, s, type);
+            build_or_upgrade(game, s, type, 1 + (s + run.stage) % 2);
             break;
         }
     }

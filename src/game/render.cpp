@@ -990,7 +990,150 @@ void draw_wall(const Run& run) {
     rlPopMatrix();
 }
 
-void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, float recoil, float time, float charge) {
+// The mastered forms. Each has its own silhouette so a glance along the wall tells the build.
+void draw_mastery(const Gfx& g, TurretType type, int spec, bool apex, Vec2 p, float aim, float recoil, float time,
+                  float charge) {
+    Color col = turret_def(type).color;
+    Color metal = apex ? Color{232, 184, 78, 255} : Color{104, 110, 128, 255};
+    Vec2 d{std::cos(aim), std::sin(aim)}, n{-d.y, d.x};
+    Vec2 c = p - d * (recoil * 7.0f);
+    Ink ink{g, Color{18, 16, 26, 255}, 2.2f};
+    auto at = [&](float along, float side) { return c + d * along + n * side; };
+    auto turn = [](float a, float r) { return Vec2{std::cos(a), std::sin(a)} * r; };
+    bool first = spec == 1;
+    switch (type) {
+    case TurretType::Cannon:
+        if (first) {
+            ink.stick(at(-4, 0), at(23, 0), 27, darken(metal, 0.2f));
+            ink.blob(at(27, 0), 17, 17, metal);
+            disc(g, at(28, 0), 11, Color{20, 16, 22, 255});
+            disc(g, at(28, 0), 8, with_alpha(col, 0.35f + 0.65f * charge));
+            for (float s : {-1.0f, 1.0f}) ink.stick(at(-15, s * 19), at(9, s * 19), 7, col);
+        } else {
+            for (int k = 0; k < 5; ++k) {
+                float a = time * 13.0f + static_cast<float>(k) * PI * 0.4f;
+                float side = std::cos(a) * 8.0f;
+                ink.stick(at(6, side), at(38, side), 3.6f,
+                          std::sin(a) > 0 ? brighten(metal, 0.25f) : darken(metal, 0.25f));
+            }
+            ink.stick(at(28, -11), at(28, 11), 5, col);
+            ink.blob(at(-4, 0), 17, 17, darken(col, 0.2f));
+            ink.stick(at(-9, 21), at(7, 21), 11, Color{120, 96, 56, 255});
+        }
+        disc(g, at(-5, 0), 7, brighten(col, 0.3f));
+        break;
+    case TurretType::Tesla: {
+        int orbs = first ? 3 : 1;
+        ink.blob(p, 20, 20, metal);
+        for (int k = 0; k < orbs; ++k) {
+            Vec2 o = first ? p + turn(time * 1.6f + static_cast<float>(k) * PI * 2 / 3, 19) + Vec2{0, -14}
+                           : p + TESLA_ORB + Vec2{0, -8};
+            ink.stick(p, o, first ? 4.0f : 11.0f, Color{208, 130, 66, 255});
+            float r = first ? 7.0f : 14.0f + 2.0f * std::sin(time * 9.0f);
+            glow(g, o, r * 3.2f, Color{130, 205, 255, 210});
+            disc(g, o, r, Color{170, 225, 255, 255});
+            disc(g, o, r * 0.55f, WHITE);
+            Rng arc{static_cast<uint64_t>(time * 20.0f) + static_cast<uint64_t>(k) * 13 + 5};
+            for (int q = 0; q < 3; ++q) {
+                Vec2 end = o + turn(arc.uniform(0, 2 * PI), r + 13.0f);
+                Vec2 mid = (o + end) * 0.5f + Vec2{arc.uniform(-5, 5), arc.uniform(-5, 5)};
+                line(o, mid, 2.2f, Color{220, 244, 255, 230});
+                line(mid, end, 1.6f, Color{190, 230, 255, 190});
+            }
+        }
+        break;
+    }
+    case TurretType::Flamer:
+        if (first) {
+            ink.stick(at(-12, 0), at(17, 0), 19, Color{172, 54, 38, 255});
+            for (float s : {-1.0f, 1.0f}) {
+                ink.spike(at(8, s * 9), at(-11, s * 23), 5, Color{240, 220, 178, 255});
+                ink.spike(at(18, s * 7), at(41, s * 5), 6, metal);
+                disc(g, at(17, s * 8), 3.6f, Color{255, 230, 90, 255});
+            }
+            glow(g, at(35, 0), 15 + 4 * std::sin(time * 28.0f), Color{255, 150, 50, 240});
+        } else {
+            ink.blob(p, 25, 25, Color{70, 62, 66, 255});
+            float heat = 0.75f + 0.25f * std::sin(time * 9.0f);
+            glow(g, p, 44 * heat, Color{255, 120, 30, 230});
+            disc(g, p, 17, Color{255, static_cast<unsigned char>(130 * heat + 30), 40, 255});
+            disc(g, p, 9, Color{255, 236, 150, 255});
+            for (int k = -2; k <= 2; ++k)
+                line(p + Vec2{static_cast<float>(k) * 7.5f, -17}, p + Vec2{static_cast<float>(k) * 7.5f, 17}, 3.4f,
+                     Color{30, 24, 30, 255});
+            for (int k = 0; k < 6; ++k) ink.blob(p + turn(static_cast<float>(k) * PI / 3, 25), 4, 4, metal);
+        }
+        break;
+    case TurretType::Laser:
+        if (first) {
+            for (int k = -1; k <= 1; ++k) {
+                Vec2 e = c + turn(aim + static_cast<float>(k) * 0.42f, 36);
+                ink.stick(c, e, 6, metal);
+                glow(g, e, 9 + 12 * charge, with_alpha(col, 0.35f + 0.6f * charge));
+                disc(g, e, 5, brighten(col, 0.35f));
+            }
+            DrawPoly(c.to_raylib(), 3, 23, aim * RAD2DEG, ink.line_col);
+            DrawPoly(c.to_raylib(), 3, 18, aim * RAD2DEG, Color{222, 244, 255, 255});
+            DrawPoly(c.to_raylib(), 3, 10, aim * RAD2DEG, col);
+        } else {
+            for (float s : {-1.0f, 1.0f}) ink.stick(at(-13, s * 7), at(50, s * 5), 5.5f, metal);
+            line(at(-8, 0), at(50, 0), 2.5f + 4.0f * charge, with_alpha(brighten(col, 0.4f), 0.35f + 0.65f * charge));
+            for (int k = 0; k < 3; ++k)
+                ink.stick(at(8 + static_cast<float>(k) * 13, -10), at(8 + static_cast<float>(k) * 13, 10), 3.5f, col);
+            glow(g, at(52, 0), 8 + 16 * charge, with_alpha(col, charge));
+            ink.blob(at(-9, 0), 13, 13, darken(col, 0.25f));
+            disc(g, at(-9, 0), 6, WHITE);
+        }
+        break;
+    case TurretType::Frost: {
+        Color ice{170, 238, 255, 255};
+        if (first) {
+            for (int k = 0; k < 6; ++k) {
+                float a = time * 1.1f + static_cast<float>(k) * PI / 3;
+                ink.spike(p + turn(a, 12), p + turn(a, 34), 6, k % 2 ? ice : Color{96, 176, 226, 255});
+            }
+            glow(g, p, 36, Color{170, 240, 255, 190});
+            ink.blob(p, 14, 14, Color{84, 160, 206, 255});
+            disc(g, p, 7 + std::sin(time * 6.0f), WHITE);
+        } else {
+            ink.stick(at(-10, 0), at(22, 0), 15, Color{70, 126, 168, 255});
+            for (int k = -1; k <= 1; ++k)
+                ink.spike(at(14, static_cast<float>(k) * 9),
+                          at(42 - 7 * std::abs(static_cast<float>(k)), static_cast<float>(k) * 15), 6,
+                          k == 0 ? WHITE : ice);
+            glow(g, at(24, 0), 20, Color{170, 240, 255, 170});
+            ink.blob(at(-8, 0), 14, 14, metal);
+            disc(g, at(-8, 0), 7, ice);
+        }
+        break;
+    }
+    case TurretType::Missile:
+        if (first) {
+            ink.plate(at(-19, -23), at(-19, 23), at(21, 23), at(21, -23), darken(metal, 0.25f));
+            for (int row = 0; row < 3; ++row)
+                for (int k = 0; k < 3; ++k) {
+                    Vec2 q = at(-10 + static_cast<float>(row) * 12, static_cast<float>(k - 1) * 13);
+                    disc(g, q, 5.6f, ink.line_col);
+                    disc(g, q, 4.0f, col);
+                    disc(g, q + d * 1.4f, 1.6f, Color{255, 232, 180, 255});
+                }
+        } else {
+            for (float s : {-1.0f, 1.0f}) ink.stick(at(-18, s * 15), at(15, s * 15), 7, metal);
+            for (float s : {-1.0f, 1.0f}) ink.spike(at(-13, s * 6), at(-23, s * 19), 6, col);
+            ink.stick(at(-13, 0), at(20, 0), 19, Color{232, 234, 240, 255});
+            ink.spike(at(23, 0), at(45, 0), 10, col);
+            line(at(5, -9.5f), at(5, 9.5f), 5, Color{250, 204, 50, 255});
+            glow(g, at(-15, 0), 12, with_alpha(Color{255, 170, 60, 255}, 0.3f + 0.5f * charge));
+        }
+        break;
+    case TurretType::None:
+    case TurretType::Count:
+        break;
+    }
+}
+
+void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, float recoil, float time, float charge,
+                 int spec) {
     Color stone = level >= 5   ? Color{168, 152, 114, 255}
                   : level >= 3 ? Color{138, 138, 146, 255}
                                : Color{128, 124, 118, 255};
@@ -1019,6 +1162,10 @@ void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, fl
         line(from, to, w, col);
         line(from + n * (w * 0.22f), to + n * (w * 0.22f), std::max(1.0f, w * 0.22f), Color{255, 255, 255, 70});
     };
+    if (spec > 0) {
+        draw_mastery(g, type, spec, level >= 5, p, aim, recoil, time, charge);
+        return;
+    }
     switch (type) {
     case TurretType::Cannon: {
         int barrels = level >= 3 ? 2 : 1;
@@ -1164,15 +1311,25 @@ void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, fl
     case TurretType::Count:
         break;
     }
-    for (int l = 0; l < level; ++l) {
-        float x = p.x - static_cast<float>(level - 1) * 7.5f + static_cast<float>(l) * 15.0f;
-        star_shape(g, {x, p.y + 40}, 7.5f, Color{30, 22, 8, 255});
-        star_shape(g, {x, p.y + 40}, 5.5f, Color{255, 205, 60, 255});
-    }
 }
 
 void draw_turrets(Game& game, const Run& run) {
     const auto& g = game.gfx;
+    // Linked neighbours share a live conduit along the wall.
+    for (int s = 0; s + 1 < TURRET_SLOTS; ++s) {
+        Link l = slot_link(run, s);
+        if (l == Link::None) continue;
+        Color c = link_def(l).color;
+        Vec2 a{TURRET_SLOT_X[s] + 38, TURRET_Y + 8}, b{TURRET_SLOT_X[s + 1] - 38, TURRET_Y + 8};
+        line(a, b, 11, Color{14, 12, 22, 255});
+        line(a, b, 6, darken(c, 0.35f));
+        line(a, b, 2.5f, brighten(c, 0.35f));
+        for (int k = 0; k < 3; ++k) {
+            float f = std::fmod(game.time * 0.9f + static_cast<float>(k) / 3.0f, 1.0f);
+            glow(g, a + (b - a) * f, 13, c);
+            disc(g, a + (b - a) * f, 3.5f, WHITE);
+        }
+    }
     for (int s = 0; s < TURRET_SLOTS; ++s) {
         const auto& t = run.turrets[static_cast<size_t>(s)];
         Vec2 p{TURRET_SLOT_X[s], TURRET_Y};
@@ -1199,8 +1356,22 @@ void draw_turrets(Game& game, const Run& run) {
             line(p - Vec2{11, 0}, p + Vec2{11, 0}, 5, c);
             line(p - Vec2{0, 11}, p + Vec2{0, 11}, 5, c);
         } else {
-            float charge = 1.0f - std::clamp(t.cooldown / turret_interval(t.type, t.level), 0.0f, 1.0f);
-            draw_turret(g, t.type, t.level, p, t.aim, t.recoil, game.time + static_cast<float>(s), charge);
+            float interval =
+                turret_interval(t.type, t.level) * (t.spec > 0 ? turret_spec(t.type, t.spec).interval_mult : 1.0f);
+            float ready = 1.0f - std::clamp(t.cooldown / interval, 0.0f, 1.0f);
+            Color tc = turret_def(t.type).color;
+            if (t.ult_flash > 0.0f)
+                glow(g, p, 150.0f * t.ult_flash + 40.0f, with_alpha(tc, std::min(1.0f, t.ult_flash * 2.0f)));
+            if (t.overdrive_t > 0.0f) glow(g, p, 62.0f + 6.0f * std::sin(game.time * 14.0f), Color{255, 130, 40, 170});
+            DrawRing(p.to_raylib(), 34, 41, 0, 360, 40, Color{12, 10, 20, 210});
+            DrawRing(p.to_raylib(), 35.5f, 39.5f, -90, -90 + 360 * t.charge, 40,
+                     t.charge >= 1.0f ? Color{255, 236, 150, 255} : tc);
+            draw_turret(g, t.type, t.level, p, t.aim, t.recoil, game.time + static_cast<float>(s), ready, t.spec);
+            for (int l = 0; l < t.level; ++l) {
+                float x = p.x - static_cast<float>(t.level - 1) * 7.0f + static_cast<float>(l) * 14.0f;
+                star_shape(g, {x, p.y + 41}, 7.5f, Color{30, 22, 8, 255});
+                star_shape(g, {x, p.y + 41}, 5.5f, Color{255, 205, 60, 255});
+            }
             if (t.jam_timer > 0.0f) {
                 float flick = 0.55f + 0.45f * std::sin(game.time * 22.0f + static_cast<float>(s));
                 ring(g, p, 36.0f + 3.0f * flick, Color{95, 235, 255, static_cast<unsigned char>(210 * flick)});
@@ -1246,83 +1417,119 @@ void draw_op(Vec2 c, char op, float size, Color col) {
     for (int i = 0; i < dot_n; ++i) DrawCircleV(dots[i].to_raylib(), t * 0.75f, col);
 }
 
+// Two pylons with a charged curtain between them. The strip along the foot is the charge: one
+// segment per step, so how much is left to earn reads at a glance.
 void draw_gate(Game& game, const Gate& gate) {
     const auto& g = game.gfx;
-    bool good = !gate.state.red;
-    bool mul = gate.state.kind == GateKind::Mul;
-    bool special = gate.state.kind == GateKind::Crit || gate.state.kind == GateKind::Turret;
-    Color base = !good     ? Color{230, 56, 60, 255}
-                 : mul     ? Color{110, 90, 255, 255}
-                 : special ? Color{48, 185, 130, 255}
-                           : Color{40, 150, 255, 255};
-    bool negative = gate.state.value < 0 || (mul && gate.state.value == 1);
-    float s = 1.0f + gate.pulse * 0.08f;
-    Rectangle r{gate.x - gate.w * 0.5f * s, gate.y - GATE_H * 0.5f * s, gate.w * s, GATE_H * s};
-    float rnd = 0.3f;
+    const auto& st = gate.state;
+    bool good = st.good(), purified = st.cursed && good;
+    Color base = !good                      ? Color{226, 44, 66, 255}
+                 : purified                 ? Color{255, 184, 54, 255}
+                 : st.kind == GateKind::Add ? Color{54, 156, 255, 255}
+                                            : Color{44, 196, 142, 255};
+    float half = gate.w * 0.5f, t = game.time;
+    float top = gate.y - GATE_H * 0.5f, foot = gate.y + GATE_H * 0.5f;
+    float inner = half - 14.0f;
+    glow(g, {gate.x, gate.y}, gate.w * 0.62f, with_alpha(base, st.maxed() ? 0.5f + 0.1f * std::sin(t * 6.0f) : 0.24f));
+    ellipse(g, {gate.x, foot + 8}, half + 6, 9, Color{0, 0, 0, 90});
 
-    if (good && !negative) {
-        glow(g, {gate.x, gate.y}, gate.w * 0.55f, with_alpha(base, 0.32f));
+    DrawRectangleGradientV(static_cast<int>(gate.x - inner), static_cast<int>(top), static_cast<int>(inner * 2),
+                           static_cast<int>(GATE_H), with_alpha(darken(base, 0.45f), 0.62f),
+                           with_alpha(darken(base, 0.15f), 0.86f));
+    begin_scissor(gate.x - inner, top, inner * 2, GATE_H);
+    for (int k = 0; k < 9; ++k) {
+        float x = gate.x - inner + (static_cast<float>(k) + 0.5f) * inner * 2.0f / 9.0f +
+                  std::sin(t * 1.3f + static_cast<float>(k)) * 5.0f;
+        float travel = std::fmod(t * 70.0f + static_cast<float>(k * 37), GATE_H + 40.0f);
+        float y = good ? foot + 20.0f - travel : top - 20.0f + travel;
+        line({x, y - 13}, {x, y + 13}, 4.0f, with_alpha(brighten(base, 0.5f), 0.34f));
     }
-    DrawRectangleRounded({r.x, r.y + 6, r.width, r.height}, rnd, 6, Color{0, 0, 0, 70});
-    DrawRectangleRounded({r.x - 4, r.y - 4, r.width + 8, r.height + 8}, rnd, 6, darken(base, 0.6f));
-    DrawRectangleGradientV(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width),
-                           static_cast<int>(r.height), with_alpha(brighten(base, 0.2f), 0.85f),
-                           with_alpha(darken(base, 0.25f), 0.85f));
-    DrawRectangleRoundedLinesEx(r, rnd, 6, 3.0f, brighten(base, 0.45f));
+    if (gate.hit_flash > 0.0f) DrawRectangleRec({gate.x - inner, top, inner * 2, GATE_H}, Color{255, 255, 255, 36});
+    EndScissorMode();
+    line({gate.x - inner, top}, {gate.x + inner, top}, 5, darken(base, 0.55f));
+    line({gate.x - inner, top}, {gate.x + inner, top}, 2.5f, brighten(base, 0.5f));
     if (!good) {
-        begin_scissor(r.x, r.y, r.width, r.height);
-        for (float x = r.x - r.height; x < r.x + r.width; x += 26.0f) {
-            line({x, r.y + r.height}, {x + r.height, r.y}, 9.0f, Color{0, 0, 0, 40});
+        for (int k = 0; k < 7; ++k) {
+            float x = gate.x - inner + (static_cast<float>(k) + 0.5f) * inner * 2.0f / 7.0f;
+            float tall = 11.0f + 4.0f * static_cast<float>(k % 2);
+            tri({x - 6, top}, {x + 6, top}, {x, top - tall}, Color{44, 10, 22, 255});
+            tri({x - 3, top}, {x + 3, top}, {x, top - tall + 4}, Color{168, 34, 50, 255});
         }
-        EndScissorMode();
-    } else {
-        float sweep = std::fmod(game.time * 0.8f + gate.x * 0.003f, 1.6f) - 0.3f;
-        float sx = r.x + sweep * r.width;
-        begin_scissor(r.x, r.y, r.width, r.height);
-        line({sx, r.y + r.height}, {sx + r.height * 0.6f, r.y}, 14.0f, Color{255, 255, 255, 50});
-        EndScissorMode();
     }
-    DrawRectangleRounded({r.x + 6, r.y + 4, r.width - 12, r.height * 0.28f}, 0.5f, 6, Color{255, 255, 255, 55});
-    if (gate.hit_flash > 0.0f) DrawRectangleRounded(r, rnd, 6, Color{255, 255, 255, 60});
+    for (float s : {-1.0f, 1.0f}) {
+        float x = gate.x + s * (half - 8.0f);
+        DrawRectangleRec({x - 11, top - 12, 22, GATE_H + 18}, Color{16, 14, 24, 255});
+        DrawRectangleRec({x - 8, top - 9, 16, GATE_H + 12}, Color{82, 86, 106, 255});
+        DrawRectangleRec({x - 8, top - 9, 5, GATE_H + 12}, Color{132, 138, 160, 255});
+        DrawRectangleRec({x - 13, foot - 2, 26, 10}, Color{16, 14, 24, 255});
+        DrawRectangleRec({x - 11, foot, 22, 6}, Color{104, 108, 128, 255});
+        glow(g, {x, top - 14}, 20, with_alpha(base, 0.8f));
+        disc(g, {x, top - 14}, 9, Color{16, 14, 24, 255});
+        disc(g, {x, top - 14}, 6.5f, brighten(base, 0.25f));
+        disc(g, {x - 2, top - 16}, 2.2f, WHITE);
+    }
 
-    for (int side = -1; side <= 1; side += 2) {
-        Vec2 at{side < 0 ? r.x + 22.0f : r.x + r.width - 22.0f, gate.y};
-        float bounce = std::sin(game.time * 6.0f) * 3.0f * (good ? -1.0f : 1.0f);
-        for (int k = 0; k < 2; ++k) {
-            float y =
-                at.y + (good ? 6.0f - static_cast<float>(k) * 10.0f : -6.0f + static_cast<float>(k) * 10.0f) + bounce;
-            Vec2 tip{at.x, y + (good ? -6.0f : 6.0f)};
-            line({at.x - 7, y}, tip, 3.5f, Color{255, 255, 255, 170});
-            line({at.x + 7, y}, tip, 3.5f, Color{255, 255, 255, 170});
-        }
+    Icon mark = st.kind == GateKind::Rate     ? Icon::Fast
+                : st.kind == GateKind::Power  ? Icon::Bullet
+                : st.kind == GateKind::Crit   ? Icon::Target
+                : st.kind == GateKind::Turret ? Icon::Turret
+                                              : Icon::Squad;
+    int v = st.value();
+    std::string num = st.kind == GateKind::Mul && v == 100
+                          ? std::string("x2")
+                          : std::format("{}{}{}", v > 0 ? "+" : "-", std::abs(v), st.kind == GateKind::Add ? "" : "%");
+    float size = (gate.w < 200.0f ? 32.0f : 38.0f) * (1.0f + gate.pulse * 0.22f);
+    float tw = text_width(g, num, size), total = tw + 40.0f, y = gate.y - 7.0f;
+    ui::icon(g, mark, {gate.x - total * 0.5f + 15.0f, y}, 15.0f, WHITE, t);
+    text(g, num, {gate.x + 20.0f, y + 1.0f}, size, WHITE);
+
+    int steps = GATE_LEVELS - 1;
+    float sw = (inner * 2 - 16.0f) / static_cast<float>(steps);
+    for (int k = 0; k < steps; ++k) {
+        Rectangle seg{gate.x - inner + 8.0f + static_cast<float>(k) * sw + 2.0f, foot - 15.0f, sw - 4.0f, 9.0f};
+        DrawRectangleRec({seg.x - 2, seg.y - 2, seg.width + 4, seg.height + 4}, Color{12, 10, 20, 230});
+        float fill = k < st.level ? 1.0f : k == st.level ? st.charge : 0.0f;
+        bool prize = st.ladder[static_cast<size_t>(k) + 1] > 0;
+        Color c = !prize ? Color{255, 120, 80, 255} : st.cursed ? Color{255, 212, 84, 255} : Color{190, 244, 255, 255};
+        DrawRectangleRec(seg, with_alpha(c, 0.18f));
+        DrawRectangleRec({seg.x, seg.y, seg.width * fill, seg.height}, c);
     }
-    char op = '+';
-    int magnitude = std::abs(gate.state.value);
-    bool stat = gate_is_stat(gate.state.kind);
-    if (mul)
-        op = gate.state.value > 0 ? 'x' : '/';
-    else if (gate.state.value < 0)
-        op = '-';
-    std::string num = stat ? std::format("{}%", magnitude) : std::format("{}", magnitude);
-    if (stat) {
-        Icon mark = gate.state.kind == GateKind::Rate    ? Icon::Fast
-                    : gate.state.kind == GateKind::Power ? Icon::Bullet
-                    : gate.state.kind == GateKind::Crit  ? Icon::Target
-                                                         : Icon::Turret;
-        ui::icon(g, mark, {gate.x - 58.0f, gate.y}, 21.0f, WHITE, game.time);
+}
+
+void draw_prism(Game& game, const Prism& p) {
+    static constexpr std::array<std::pair<Icon, Color>, static_cast<size_t>(PrismKind::Count)> looks{{
+        {Icon::Line, {120, 220, 255, 255}},
+        {Icon::Flame, {255, 138, 56, 255}},
+        {Icon::Gem, {170, 236, 255, 255}},
+        {Icon::Arrow, {255, 96, 170, 255}},
+        {Icon::Target, {150, 255, 130, 255}},
+    }};
+    const auto& g = game.gfx;
+    auto [mark, col] = looks[static_cast<size_t>(p.kind)];
+    float a = std::min({1.0f, p.t * 3.0f, (p.life - p.t) * 1.2f});
+    if (a <= 0.0f) return;
+    float half = p.w * 0.5f * std::min(1.0f, a * 1.2f), y = p.pos.y + std::sin(p.t * 2.4f + p.seed) * 3.0f;
+    ellipse(g, {p.pos.x, y + 34}, half * 0.9f, 8, with_alpha(BLACK, 0.25f * a));
+    glow(g, {p.pos.x, y}, half * 1.1f, with_alpha(col, (0.22f + 0.3f * p.pulse) * a));
+    DrawRectangleRec({p.pos.x - half, y - 9, half * 2, 18}, with_alpha(darken(col, 0.6f), 0.85f * a));
+    DrawRectangleRec({p.pos.x - half, y - 6, half * 2, 12}, with_alpha(col, (0.55f + 0.45f * p.pulse) * a));
+    DrawRectangleRec({p.pos.x - half, y - 6, half * 2, 4}, with_alpha(WHITE, 0.6f * a));
+    float shine = std::fmod(game.time * 130.0f + p.seed * 40.0f, half * 2.0f);
+    DrawRectangleRec({p.pos.x - half + shine * 0.92f, y - 6, half * 0.12f, 12}, with_alpha(WHITE, 0.5f * a));
+    for (float s : {-1.0f, 1.0f}) {
+        Vec2 e{p.pos.x + s * half, y};
+        DrawPoly(e.to_raylib(), 4, 17, 0, with_alpha(ui::INK, a));
+        DrawPoly(e.to_raylib(), 4, 13, 0, with_alpha(ui::BRASS, a));
+        DrawPoly(e.to_raylib(), 4, 7, 0, with_alpha(brighten(col, 0.4f), a));
     }
-    float size = (stat ? 36.0f : 44.0f) * s;
-    float num_y = gate.y + 1.0f;
-    float tw = text_width(g, num, size);
-    float gap = size * 0.72f;
-    float total = tw + gap + size * 0.38f;
-    Vec2 op_at{gate.x + (stat ? 26.0f : 0.0f) - total * 0.5f + size * 0.38f, num_y};
-    draw_op(op_at, op, size, WHITE);
-    text(g, num, {op_at.x + gap + tw * 0.5f, num_y + 1.0f}, size, WHITE);
-    if (mul) {
-        float k = static_cast<float>(gate.state.points) / static_cast<float>(MUL_STEP_POINTS);
-        Color fill = gate.state.red ? Color{255, 90, 80, 255} : Color{120, 255, 150, 255};
-        bar({r.x + 46, r.y + r.height - 13, r.width - 92, 8}, k, fill, Color{0, 0, 0, 120});
+    disc(g, {p.pos.x, y}, 25, with_alpha(ui::INK, a));
+    disc(g, {p.pos.x, y}, 22, with_alpha(ui::BRASS, a));
+    disc(g, {p.pos.x, y}, 18, with_alpha(darken(col, 0.45f), a));
+    if (p.kind == PrismKind::Split) {
+        for (int k = -1; k <= 1; ++k)
+            line({p.pos.x, y + 9}, {p.pos.x + static_cast<float>(k) * 9.0f, y - 10}, 3.0f, with_alpha(WHITE, a));
+    } else {
+        ui::icon(g, mark, {p.pos.x, y}, 11, with_alpha(WHITE, a), game.time);
     }
 }
 
@@ -1372,6 +1579,35 @@ void draw_loot_content(Game& game, const Loot& f, Vec2 c) {
     }
 }
 
+// A thief running off with the reward on its back.
+void draw_goblin(Game& game, const Loot& f) {
+    const auto& g = game.gfx;
+    float s = f.run_dir, stride = std::sin(game.time * 17.0f + f.seed);
+    Vec2 p = f.pos + Vec2{0, -std::abs(stride) * 5.0f};
+    Color skin{116, 186, 74, 255}, cloth{124, 60, 134, 255};
+    Ink ink{g, Color{20, 14, 24, 255}, 2.6f};
+    ellipse(g, f.pos + Vec2{0, 36}, 30, 7, Color{0, 0, 0, 90});
+    glow(g, p, 62, Color{255, 214, 90, 70});
+    ink.stick(p + Vec2{-6, 16}, p + Vec2{-6 + stride * 13, 33}, 8, skin);
+    ink.stick(p + Vec2{6, 16}, p + Vec2{6 - stride * 13, 33}, 8, darken(skin, 0.15f));
+    Vec2 sack = p + Vec2{-s * 17, -13};
+    ink.blob(sack, 26, 27, Color{186, 136, 78, 255});
+    ellipse(g, sack + Vec2{-6, -8}, 12, 10, Color{222, 178, 116, 255});
+    ink.stick(sack + Vec2{s * 9, -24}, sack + Vec2{s * 17, -30}, 7, Color{150, 100, 54, 255});
+    draw_loot_content(game, f, sack);
+    ink.blob(p + Vec2{s * 4, 9}, 15, 14, cloth);
+    ink.joint(p + Vec2{s * 8, 2}, p + Vec2{s * 17, -6}, sack + Vec2{s * 18, -20}, 6, skin);
+    Vec2 head = p + Vec2{s * 15, -9};
+    ink.spike(head + Vec2{-s * 5, -3}, head + Vec2{-s * 27, -13}, 6, skin);
+    ink.blob(head, 13, 12, skin);
+    ink.spike(head + Vec2{s * 9, 1}, head + Vec2{s * 22, 4}, 4, brighten(skin, 0.12f));
+    disc(g, head + Vec2{s * 5, -3}, 4.4f, Color{255, 244, 190, 255});
+    disc(g, head + Vec2{s * 6.5f, -3}, 2.0f, Color{30, 10, 20, 255});
+    line(head + Vec2{s * 1, 6}, head + Vec2{s * 9, 5}, 2.2f, Color{40, 20, 24, 255});
+    if (f.hit_flash > 0.0f) glow(g, p, 40, Color{255, 255, 255, 150});
+    bar({p.x - 27, f.pos.y + 42, 54, 7}, f.hp / f.max_hp, Color{255, 206, 72, 255}, Color{0, 0, 0, 150});
+}
+
 void draw_loot(Game& game, const Loot& f) {
     const auto& g = game.gfx;
     float half = LOOT_SIZE * 0.5f;
@@ -1380,8 +1616,28 @@ void draw_loot(Game& game, const Loot& f) {
     Rectangle r{c.x - half, c.y - half, LOOT_SIZE, LOOT_SIZE};
     Color accent = lock_color(f.lock);
     float ratio = std::clamp(f.hp / f.max_hp, 0.0f, 1.0f);
+    if (f.goblin) {
+        draw_goblin(game, f);
+        return;
+    }
     glow(g, c, LOOT_SIZE * 1.1f, with_alpha(brighten(accent, 0.3f), 0.25f + 0.12f * std::sin(game.time * 4.0f)));
-    ellipse(g, f.pos + Vec2{0, half + 8}, half * 0.9f, 8, Color{0, 0, 0, 70});
+    bool falling = f.pos.y < f.ground_y;
+    float drop = std::max(0.0f, f.ground_y - f.pos.y);
+    ellipse(g, {f.pos.x, f.pos.y + half + 8 + std::min(drop, 90.0f)}, half * (falling ? 0.6f : 0.9f), 8,
+            Color{0, 0, 0, 80});
+    if (falling) {
+        Vec2 top = c + Vec2{std::sin(game.time * 2.0f + f.seed) * 7.0f, -half - 62.0f};
+        for (float s : {-1.0f, -0.35f, 0.35f, 1.0f})
+            line(top + Vec2{s * 44.0f, 8.0f}, c + Vec2{s * half * 0.8f, -half}, 2.0f, Color{240, 230, 206, 200});
+        DrawCircleSector((top + Vec2{0, 10}).to_raylib(), 50, 180, 360, 24, Color{20, 14, 24, 255});
+        for (int k = 0; k < 6; ++k) {
+            DrawCircleSector((top + Vec2{0, 9}).to_raylib(), 46, 180.0f + static_cast<float>(k) * 30.0f,
+                             210.0f + static_cast<float>(k) * 30.0f, 6,
+                             k % 2 ? Color{244, 236, 220, 255} : brighten(accent, 0.05f));
+        }
+    } else if (f.life < 4.0f && std::fmod(f.life * (f.life < 1.8f ? 6.0f : 3.0f), 1.0f) < 0.4f) {
+        ring(g, c, half + 14, Color{255, 90, 70, 220});
+    }
 
     bool light_cracks = f.lock == LockKind::Ice || f.lock == LockKind::Crystal;
     switch (f.lock) {
@@ -1908,6 +2164,17 @@ void draw_shells(Game& game, const Run& run) {
         if (s.missile) {
             Vec2 dir = s.vel.length_sq() > 1.0f ? s.vel.normalized() : Vec2{0, -1};
             Vec2 perp{-dir.y, dir.x};
+            if (s.radius > 110.0f) {
+                Ink ink{g, Color{20, 18, 28, 255}, 2.4f};
+                ellipse(g, s.pos + Vec2{0, 30}, 18, 7, Color{0, 0, 0, 80});
+                glow(g, s.pos - dir * 26.0f, 40.0f + 8.0f * std::sin(game.time * 40.0f), Color{255, 150, 50, 230});
+                for (float f : {-1.0f, 1.0f})
+                    ink.spike(s.pos - dir * 12.0f + perp * (f * 7.0f), s.pos - dir * 24.0f + perp * (f * 18.0f), 6,
+                              Color{255, 90, 60, 255});
+                ink.stick(s.pos - dir * 16.0f, s.pos + dir * 13.0f, 18, Color{234, 236, 242, 255});
+                ink.spike(s.pos + dir * 16.0f, s.pos + dir * 36.0f, 10, Color{255, 82, 56, 255});
+                continue;
+            }
             ellipse(g, s.pos + Vec2{0, 14}, 7, 3, Color{0, 0, 0, 55});
             // Thruster flame + white rocket fuselage + red warhead nose!
             glow(g, s.pos - dir * 10.0f, 14.0f, Color{255, 145, 50, 210});
@@ -1958,7 +2225,20 @@ void draw_shells(Game& game, const Run& run) {
             disc(g, ground + Vec2{0, -h}, 5.0f, Color{96, 128, 64, 255});
             disc(g, ground + Vec2{-1.5f, -h - 1.5f}, 1.8f, Color{255, 255, 255, 110});
         } else {
-            float h = std::sin(k * PI) * 120.0f;
+            if (s.duration < 0.4f) {
+                Vec2 d = (s.to - s.from).normalized();
+                line(ground - d * 22.0f, ground, 5.0f, Color{255, 150, 60, 150});
+                line(ground - d * 10.0f, ground + d * 4.0f, 3.5f, Color{255, 244, 190, 255});
+                continue;
+            }
+            float h = std::sin(k * PI) * (s.radius > 100.0f ? 210.0f : 120.0f);
+            if (s.radius > 100.0f) {
+                ring(g, s.to, s.radius * (1.0f - 0.6f * k),
+                     Color{255, 170, 80, static_cast<unsigned char>(60 + 120 * k)});
+                disc(g, ground + Vec2{0, -h}, 15, Color{24, 20, 26, 255});
+                disc(g, ground + Vec2{0, -h}, 12, Color{74, 66, 72, 255});
+                glow(g, ground + Vec2{0, -h}, 24, Color{255, 140, 50, 130});
+            }
             ellipse(g, ground, 8, 4, Color{0, 0, 0, 70});
             disc(g, ground + Vec2{0, -h}, 8, Color{40, 36, 34, 255});
             disc(g, ground + Vec2{-2, -h - 2}, 3, Color{255, 255, 255, 90});
@@ -2228,6 +2508,7 @@ void render_world(Game& game) {
 
     draw_abilities_air(g, run, game.time);
     for (const auto& b : run.boss_deaths) draw_boss_death(game, run, b);
+    for (const auto& p : run.prisms) draw_prism(game, p);
     for (const auto& gate : run.gates) draw_gate(game, gate);
     for (const Enemy* e : order) {
         if (e->type != EnemyType::Flyer) continue;

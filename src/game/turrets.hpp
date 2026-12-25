@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <raylib.h>
 
 namespace ls {
 
@@ -14,8 +15,8 @@ struct TurretDef {
     TurretType type;
     const char* name;
     const char* blurb;
-    const char* perk_lv3;
-    const char* perk_lv5;
+    const char* apex; // what the last level adds
+    const char* ultimate;
     int unlock_stage;
     int base_cost;
     float range;
@@ -28,8 +29,8 @@ inline constexpr std::array<TurretDef, TURRET_KINDS> TURRET_DEFS{{
     {TurretType::Cannon,
      "CANNON",
      "Splash artillery",
-     "LV3: Shreds armor + big blast",
-     "LV5: Twin Siege Shells",
+     "One more shell every shot",
+     "ROLLING BARRAGE",
      1,
      60,
      820.0f,
@@ -39,8 +40,8 @@ inline constexpr std::array<TurretDef, TURRET_KINDS> TURRET_DEFS{{
     {TurretType::Tesla,
      "TESLA",
      "Chain lightning",
-     "LV3: +2 arcs & shocks foes",
-     "LV5: Final-hit Storm Nova",
+     "Strikes end in a storm nova",
+     "THUNDERHEAD",
      2,
      90,
      560.0f,
@@ -50,8 +51,8 @@ inline constexpr std::array<TurretDef, TURRET_KINDS> TURRET_DEFS{{
     {TurretType::Flamer,
      "FLAMER",
      "Burns the front",
-     "LV3: Wider cone + fierce burn",
-     "LV5: Ignites Napalm Pools",
+     "Fiercer burn, burning pools",
+     "FIREWALL",
      1,
      75,
      360.0f,
@@ -61,8 +62,8 @@ inline constexpr std::array<TurretDef, TURRET_KINDS> TURRET_DEFS{{
     {TurretType::Laser,
      "RAILBEAM",
      "Pierces a line",
-     "LV3: Wider armor-melt beam",
-     "LV5: Hyper-Crit Dual Beam",
+     "Beams always crit",
+     "SUNBURST",
      4,
      140,
      1000.0f,
@@ -72,8 +73,8 @@ inline constexpr std::array<TurretDef, TURRET_KINDS> TURRET_DEFS{{
     {TurretType::Frost,
      "CRYO NOVA",
      "Freezes & shreds",
-     "LV3: Instant Deep-Freeze",
-     "LV5: Twin Frost + Ice Shards",
+     "Twin shells, ice shards",
+     "ABSOLUTE ZERO",
      3,
      85,
      640.0f,
@@ -83,8 +84,8 @@ inline constexpr std::array<TurretDef, TURRET_KINDS> TURRET_DEFS{{
     {TurretType::Missile,
      "MISSILE POD",
      "Homing rocket swarm",
-     "LV3: Quad Swarm + Shred",
-     "LV5: 6-Rocket Cluster",
+     "Rockets split on impact",
+     "SKYFUL",
      5,
      120,
      980.0f,
@@ -123,6 +124,67 @@ inline int turret_refund(TurretType t, int level, float cost_mult = 1.0f) {
     int spent = 0;
     for (int l = 0; l < level; ++l) spent += turret_upgrade_cost(t, l, cost_mult);
     return spent / 2;
+}
+
+// At level 3 a turret commits to one of two masteries for the rest of the run.
+struct SpecDef {
+    const char* name;
+    const char* desc;
+    float interval_mult;
+    float damage_mult;
+};
+
+inline constexpr int TURRET_SPEC_LEVEL = 3;
+
+inline constexpr std::array<std::array<SpecDef, 2>, TURRET_KINDS> TURRET_SPECS{{
+    {{{"MORTAR", "Slow, huge craters", 1.7f, 1.6f}, {"GATLING", "A storm of armor-piercing shells", 0.24f, 0.5f}}},
+    {{{"STORM", "Lightning runs through crowds", 1.0f, 0.95f},
+      {"OVERLOAD", "One stunning bolt, breaks bosses", 2.2f, 5.0f}}},
+    {{{"DRAGON", "Long breath, burning ground", 1.0f, 1.0f}, {"FURNACE", "Bakes everything at the wall", 1.0f, 1.45f}}},
+    {{{"PRISM", "Three beams at once", 1.0f, 0.62f}, {"LANCE", "One devastating line", 1.8f, 1.9f}}},
+    {{{"BLIZZARD", "Freezes whole packs", 1.0f, 0.85f}, {"SHATTER", "Leaves foes brittle", 1.0f, 1.2f}}},
+    {{{"SWARM", "Eight hunting rockets", 1.0f, 0.62f}, {"NUKE", "One warhead", 1.7f, 1.9f}}},
+}};
+
+inline const SpecDef& turret_spec(TurretType t, int spec) {
+    return TURRET_SPECS[static_cast<size_t>(t) - 1][static_cast<size_t>(std::clamp(spec, 1, 2) - 1)];
+}
+
+// Neighbours that work together. Order does not matter.
+enum class Link : uint8_t { None, Battery, Incendiary, Brittle, Superconductor, IonBeam, PaintedTarget, Firebomb };
+
+struct LinkDef {
+    const char* name;
+    const char* desc;
+    Color color;
+};
+
+inline constexpr std::array<LinkDef, 8> LINK_DEFS{{
+    {"", "", {0, 0, 0, 0}},
+    {"BATTERY", "Twins fire 20% faster", {240, 210, 120, 255}},
+    {"INCENDIARY", "Shells set the ground alight", {255, 130, 50, 255}},
+    {"DEEP FREEZE", "Shells chill what they hit", {130, 220, 255, 255}},
+    {"SUPERCONDUCTOR", "+4 arcs that freeze", {150, 190, 255, 255}},
+    {"ION BEAM", "Beams throw lightning", {210, 130, 255, 255}},
+    {"PAINTED TARGET", "Rockets hit 50% harder", {255, 100, 150, 255}},
+    {"FIREBOMB", "Rockets leave fire", {255, 90, 50, 255}},
+}};
+
+inline const LinkDef& link_def(Link l) {
+    return LINK_DEFS[static_cast<size_t>(l)];
+}
+
+inline Link turret_link(TurretType a, TurretType b) {
+    if (a == TurretType::None || b == TurretType::None) return Link::None;
+    if (a == b) return Link::Battery;
+    auto pair = [&](TurretType x, TurretType y) { return (a == x && b == y) || (a == y && b == x); };
+    if (pair(TurretType::Cannon, TurretType::Flamer)) return Link::Incendiary;
+    if (pair(TurretType::Cannon, TurretType::Frost)) return Link::Brittle;
+    if (pair(TurretType::Tesla, TurretType::Frost)) return Link::Superconductor;
+    if (pair(TurretType::Laser, TurretType::Tesla)) return Link::IonBeam;
+    if (pair(TurretType::Laser, TurretType::Missile)) return Link::PaintedTarget;
+    if (pair(TurretType::Flamer, TurretType::Missile)) return Link::Firebomb;
+    return Link::None;
 }
 
 inline float turret_damage(TurretType t, int level, int stage) {

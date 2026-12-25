@@ -20,8 +20,10 @@ void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, 
                float time, float shield_ratio, bool phase2 = false);
 void draw_soldier(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale = 1.0f, float time = 0.0f, int biome = -1,
                   int level = 1);
-void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, float recoil, float time, float charge);
+void draw_turret(const Gfx& g, TurretType type, int level, Vec2 p, float aim, float recoil, float time, float charge,
+                 int spec = 0);
 void draw_gate(Game& game, const Gate& gate);
+void draw_prism(Game& game, const Prism& prism);
 void draw_loot(Game& game, const Loot& f);
 void draw_op(Vec2 c, char op, float size, Color col);
 void draw_wall(const Run& run);

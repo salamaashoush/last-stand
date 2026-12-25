@@ -82,6 +82,8 @@ inline Color enemy_blood_color(EnemyType t) {
     }
 }
 
+inline constexpr float SHOVE_LIMIT = 45.0f;
+
 struct Enemy {
     EnemyType type{};
     Vec2 pos{};
@@ -107,6 +109,7 @@ struct Enemy {
     float burn_dps{};
     float corrode_timer{};
     float knock{};
+    float shoved{}; // recent knockback; the closer to SHOVE_LIMIT, the firmer it stands
     float action_timer{};
     float stop_y{};
     float wobble_seed{};
@@ -170,6 +173,9 @@ struct Bullet {
     bool supercharged{false};
     bool phantom{false};
     bool armor_pierce{false};
+    int gate_uid{-1};
+    int crate_uid{-1};
+    uint8_t prism{0}; // PrismKind + 1 once a prism has changed this shot
     UnitType unit{UnitType::Rifleman};
 };
 
@@ -179,6 +185,7 @@ struct Gate {
     float y{};
     float w{GATE_W};
     int row{};
+    int uid{};
     float pulse{};
     float hit_flash{};
     bool alive{true};
@@ -188,7 +195,26 @@ enum class LootKind : uint8_t { Soldiers, Turret, Card, Coins, Gems };
 
 // A reward sealed in the stage's lock material (ice, crate, bricks, cage, crystal) drifting
 // through the horde; every bullet spent breaking it open is a bullet not spent on enemies.
+// A drifting frame that rewrites every shot fired through it.
+enum class PrismKind : uint8_t { Split, Blast, Frost, Rail, Seek, Count };
+
+struct Prism {
+    PrismKind kind{PrismKind::Split};
+    Vec2 pos{};
+    float t{};
+    float life{12.0f};
+    float w{196.0f};
+    float seed{};
+    float pulse{};
+};
+
 struct Loot {
+    int uid{};
+    float ground_y{560.0f}; // parachutes down to here, then sits among the horde
+    float life{14.0f};
+    bool goblin{false};
+    float run_dir{1.0f};
+    int leaks{0};
     Vec2 pos{};
     float hp{};
     float max_hp{};
@@ -203,7 +229,7 @@ struct Loot {
 };
 
 inline constexpr float LOOT_SIZE = 70.0f;
-inline constexpr float LOOT_SPEED = 42.0f;
+inline constexpr float LOOT_SPEED = 150.0f;
 
 // Environmental zone placed by the stage's biome hazard or explosive/elemental abilities.
 enum class ZoneKind : uint8_t {
@@ -409,6 +435,9 @@ struct Turret {
     float jam_timer{};
     int target{-1};
     float overdrive_t{};
+    int spec{0};
+    float charge{0.0f}; // fills while the turret fights; a full one arms its ultimate
+    float ult_flash{};
 };
 
 enum class PickKind : uint8_t { Card, Relic };
@@ -583,6 +612,9 @@ struct Run {
     int repairs{0};
     int pick_focus{1};
 
+    std::vector<Prism> prisms;
+    float prism_timer{14.0f};
+    int next_uid{1};
     float gate_timer{5.0f};
     int gate_rows{};
     int combo{};

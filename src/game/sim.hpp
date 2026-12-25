@@ -1,4 +1,5 @@
 #pragma once
+#include "game/turrets.hpp"
 #include "game/world.hpp"
 #include <string>
 
@@ -10,7 +11,10 @@ void start_run(Game& game);
 void update_run(Game& game, float dt);
 void pick_card(Game& game, int index);
 void reroll_cards(Game& game);
-void build_or_upgrade(Game& game, int slot, TurretType type);
+// `spec` picks the mastery (1 or 2) and is only needed for the step to level 3.
+void build_or_upgrade(Game& game, int slot, TurretType type, int spec = 0);
+bool fire_ultimate(Game& game, int slot);
+Link slot_link(const Run& run, int left_slot);
 void sell_turret(Game& game, int slot);
 void trigger_airstrike(Game& game);
 void trigger_frenzy(Game& game);

@@ -35,6 +35,7 @@ using Setup = std::function<void(Game&)>;
 struct Scenario {
     bool gates{false};
     bool airstrikes{false};
+    bool ultimates{false};
     int hero_trigger{0}; // 1=Salama, 2=Omar, 3=Ali fired mid-fight when enemies fill the field
     float seconds{30.0f};
 };
@@ -72,7 +73,8 @@ Metrics fight_once(Game& game, const MetaProgress& meta, const Setup& before_sta
     if (sc.gates) {
         run.spawns.clear();
         Gate g;
-        g.state = {GateKind::Add, -20, false, 0, 0};
+        g.state = make_gate(GateKind::Add, true, 200);
+        g.uid = 9001;
         g.x = run.squad_x;
         g.y = 300.0f;
         g.w = 300.0f;
@@ -81,23 +83,32 @@ Metrics fight_once(Game& game, const MetaProgress& meta, const Setup& before_sta
     }
     float start_wall = run.wall_hp;
     m.wall_max = wall_max;
-    int gate_start = sc.gates ? run.gates.front().state.value : 0;
+    int gate_start = 0;
     float coins_before = static_cast<float>(run.tally.coins_earned);
     int total_xp = 0;
     bool hero_fired = false;
+    bool ult_fired = false;
     constexpr float dt = 1.0f / 60.0f;
     for (float t = 0.0f; t < sc.seconds; t += dt) {
         run.gate_timer = 999.0f;
         run.loot_timer = 999.0f;
+        run.prism_timer = 999.0f;
         total_xp += run.xp;
         run.xp = 0;
         run.pending_levels = 0;
         run.picking = false;
         if (sc.gates && !run.gates.empty()) {
             run.gates.front().y = 300.0f;
-            m.gate_value = run.gates.front().state.value - gate_start;
+            m.gate_value = static_cast<int>(100.0f * (static_cast<float>(run.gates.front().state.level) +
+                                                      run.gates.front().state.charge)) -
+                           gate_start;
         }
         if (sc.airstrikes) trigger_airstrike(game);
+        if (sc.ultimates && !ult_fired && t >= sc.seconds * 0.6f) {
+            // One ultimate, late enough that the horde has reached every turret's range.
+            run.turrets[1].charge = 1.0f;
+            ult_fired = fire_ultimate(game, 1);
+        }
         if (sc.hero_trigger > 0 && !hero_fired && t >= 12.0f) {
             hero_fired = true;
             if (sc.hero_trigger == 1) {
@@ -460,6 +471,58 @@ int run_probe() {
         report(turret_def(static_cast<TurretType>(t)).name, "lv1 vs none", base.damage, l1.damage);
         report(turret_def(static_cast<TurretType>(t)).name, "lv3 vs lv1", l1.damage, l3.damage);
         report(turret_def(static_cast<TurretType>(t)).name, "lv5 vs lv3", l3.damage, l5.damage);
+    }
+
+    std::printf("\n== turret masteries, links and ultimates\n");
+    for (int t = 1; t <= TURRET_KINDS; ++t) {
+        auto tt = static_cast<TurretType>(t);
+        auto with = [tt](int level, int spec) {
+            return [tt, level, spec](Game& g) {
+                Turret x;
+                x.type = tt;
+                x.level = level;
+                x.spec = spec;
+                g.run->turrets[1] = x;
+            };
+        };
+        Metrics l2 = fight(game, meta, nullptr, with(2, 0), normal);
+        for (int spec : {1, 2}) {
+            Metrics m = fight(game, meta, nullptr, with(3, spec), normal);
+            report(turret_spec(tt, spec).name, "vs lv2", l2.damage, m.damage);
+        }
+        Scenario ult = normal;
+        ult.ultimates = true;
+        Metrics u = fight(game, meta, nullptr, with(2, 0), ult);
+        report(turret_def(tt).name, "ultimate", l2.damage, u.damage);
+    }
+    for (auto [x, y] :
+         {std::pair{TurretType::Cannon, TurretType::Flamer}, std::pair{TurretType::Tesla, TurretType::Frost},
+          std::pair{TurretType::Laser, TurretType::Tesla}, std::pair{TurretType::Laser, TurretType::Missile}}) {
+        auto pair = [x = x, y = y](int second) {
+            return [x, y, second](Game& g) {
+                g.run->turrets[0] = Turret{x, 4};
+                g.run->turrets[static_cast<size_t>(second)] = Turret{y, 4};
+            };
+        };
+        // Same two turrets, side by side against far apart.
+        Metrics apart = fight(game, meta, nullptr, pair(3), normal);
+        Metrics linked = fight(game, meta, nullptr, pair(1), normal);
+        report(link_def(turret_link(x, y)).name, "linked", apart.damage, linked.damage);
+    }
+
+    std::printf("\n== prisms\n");
+    for (int k = 0; k < static_cast<int>(PrismKind::Count); ++k) {
+        auto hold = [k](Game& g) {
+            Prism p;
+            p.kind = static_cast<PrismKind>(k);
+            p.pos = {VIRTUAL_W * 0.5f, 760.0f};
+            p.life = 1000.0f;
+            p.w = 420.0f;
+            g.run->prisms.push_back(p);
+        };
+        static const char* names[] = {"SPLIT", "BLAST", "FROST", "RAIL", "SEEK"};
+        Metrics m = fight(game, meta, nullptr, hold, normal);
+        report(names[k], "prism", base.damage, m.damage);
     }
 
     std::printf("\n%d failure(s)\n", failures);

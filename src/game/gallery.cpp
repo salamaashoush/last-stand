@@ -96,16 +96,17 @@ void page_units(Game& game) {
 
 void page_turrets(Game& game) {
     backdrop("TURRETS  (green dot = barrel tip, shots spawn here)");
-    const char* cols[] = {"LV1 UP", "LV3 UP-RIGHT", "LV5 UP-LEFT"};
-    for (int c = 0; c < 3; ++c) label(game, cols[c], 150.0f + static_cast<float>(c) * 165.0f, 70);
-    float aims[] = {-PI / 2, -PI / 4, -PI * 0.85f};
-    int levels[] = {1, 3, 5};
+    const char* cols[] = {"LV1", "MASTERY A", "MASTERY B", "APEX A", "APEX B"};
+    for (int c = 0; c < 5; ++c) label(game, cols[c], 90.0f + static_cast<float>(c) * 135.0f, 70);
+    float aims[] = {-PI / 2, -PI / 2, -PI / 2, -PI / 4, -PI * 0.75f};
+    int levels[] = {1, 3, 3, 5, 5};
+    int specs[] = {0, 1, 2, 1, 2};
     for (int t = 1; t <= TURRET_KINDS; ++t) {
         float y = 148.0f + static_cast<float>(t - 1) * 188.0f;
         text(game.gfx, turret_def(static_cast<TurretType>(t)).name, {8, y - 54}, 15, LABEL, Align::Left, false);
-        for (int c = 0; c < 3; ++c) {
-            Vec2 p{150.0f + static_cast<float>(c) * 165.0f, y};
-            draw_turret(game.gfx, static_cast<TurretType>(t), levels[c], p, aims[c], 0.0f, game.time, 0.8f);
+        for (int c = 0; c < 5; ++c) {
+            Vec2 p{90.0f + static_cast<float>(c) * 135.0f, y};
+            draw_turret(game.gfx, static_cast<TurretType>(t), levels[c], p, aims[c], 0.0f, game.time, 0.8f, specs[c]);
             Vec2 tip = t == static_cast<int>(TurretType::Tesla)
                            ? p + TESLA_ORB
                            : p + Vec2{std::cos(aims[c]), std::sin(aims[c])} * TURRET_BARREL;
@@ -118,23 +119,33 @@ void page_turrets(Game& game) {
 void page_gates_projectiles(Game& game) {
     backdrop("GATES + PROJECTILES");
     auto& run = fresh_run(game);
-    auto gate = [&](GateKind k, int v, bool red, float x, float y, float w) {
+    auto gate = [&](GateKind k, bool cursed, int level, float charge, float x, float y) {
         Gate g;
-        g.state = {k, v, red, 0, 0};
+        g.state = make_gate(k, cursed, 40);
+        g.state.level = level;
+        g.state.charge = charge;
         g.x = x;
         g.y = y;
-        g.w = w;
+        g.w = 214;
         draw_gate(game, g);
-        DrawRectangleLinesEx({x - w / 2, y - GATE_H / 2, w, GATE_H}, 1.5f, GUIDE);
     };
-    gate(GateKind::Add, -6, false, 180, 118, 338);
-    gate(GateKind::Add, -8, true, 540, 118, 338);
-    gate(GateKind::Mul, 2, false, 180, 212, 338);
-    gate(GateKind::Mul, -2, true, 540, 212, 338);
-    gate(GateKind::Rate, 14, false, 180, 306, 338);
-    gate(GateKind::Power, -22, true, 540, 306, 338);
-    gate(GateKind::Crit, 8, false, 180, 400, 338);
-    gate(GateKind::Turret, 18, false, 540, 400, 338);
+    gate(GateKind::Add, false, 0, 0.4f, 124, 110);
+    gate(GateKind::Add, true, 0, 0.6f, 360, 110);
+    gate(GateKind::Add, true, 3, 0.2f, 596, 110);
+    gate(GateKind::Mul, true, 1, 0.5f, 124, 226);
+    gate(GateKind::Mul, true, 4, 0.0f, 360, 226);
+    gate(GateKind::Rate, false, 2, 0.7f, 596, 226);
+    gate(GateKind::Power, true, 1, 0.3f, 124, 342);
+    gate(GateKind::Crit, false, 4, 0.0f, 360, 342);
+    gate(GateKind::Turret, false, 1, 0.9f, 596, 342);
+    for (int k = 0; k < static_cast<int>(PrismKind::Count); ++k) {
+        Prism p;
+        p.kind = static_cast<PrismKind>(k);
+        p.pos = {74.0f + static_cast<float>(k) * 143.0f, 430};
+        p.w = 130;
+        p.t = 2.0f;
+        draw_prism(game, p);
+    }
 
     label(game, "BULLETS PER UNIT (flying up)", 360, 466);
     for (int u = 0; u < UNIT_COUNT; ++u) {
@@ -219,7 +230,7 @@ void page_effects(Game& game) {
                 gallery_explosion(run, p, 60.0f);
             } else if (r == 5) {
                 Gate g;
-                g.state = {GateKind::Add, 8, false, 0, 0};
+                g.state = make_gate(GateKind::Add, false, 60);
                 g.x = p.x;
                 gallery_gate_pass(game, g);
                 for (auto& pt : run.particles) pt.pos = pt.pos - Vec2{0, SQUAD_Y - 40 - y};
@@ -526,9 +537,10 @@ void stage_battle(Game& game) {
     for (int i = 0; i < 2; ++i) {
         Gate g;
         g.state = row[static_cast<size_t>(i)];
-        g.x = 180.0f + static_cast<float>(i) * 360.0f;
+        g.x = i == 0 ? 164.0f : 556.0f;
         g.y = 330;
-        g.w = 338;
+        g.w = 214;
+        g.uid = 100 + i;
         g.row = 1;
         run.gates.push_back(g);
     }
@@ -588,7 +600,7 @@ void prepare_stage_sheet(Game& game, int stage) {
 }
 
 int gallery_page_count() {
-    return 27 + MAX_STAGE + 7;
+    return 27 + MAX_STAGE + 10;
 }
 
 // Everything that renders into an offscreen target (ground textures, decals) happens here,
@@ -675,7 +687,7 @@ void gallery_prepare(Game& game, int page) {
         run.coins = 640;
         return;
     }
-    if (page >= 27) {
+    if (page >= 27 && page < 54) {
         prepare_stage_sheet(game, page - 26);
         return;
     }
@@ -764,6 +776,9 @@ void gallery_prepare(Game& game, int page) {
     case 7:
     case 8:
     case 9:
+    case 54:
+    case 55:
+    case 56:
         stage_battle(game);
         build_ground(game, game.run->theme);
         for (int i = 0; i < 90; ++i) update_run(game, 1.0f / 60.0f);
@@ -776,6 +791,38 @@ void gallery_prepare(Game& game, int page) {
         if (page == 9) {
             game.run->unlocked_stage = 3;
             game.run->build_slot = 2;
+        }
+        if (page >= 54) {
+            auto& t = game.run->turrets;
+            t[0] = Turret{TurretType::Cannon, 4};
+            t[0].spec = 2;
+            t[1] = Turret{TurretType::Flamer, 2};
+            t[2] = Turret{TurretType::Missile, 5};
+            t[2].spec = 1;
+            t[3] = Turret{TurretType::Laser, 3};
+            t[3].spec = 2;
+            for (auto& x : t) x.charge = 1.0f;
+            game.run->coins = 900;
+            game.run->build_slot = page == 54 ? 1 : page == 55 ? 2 : -1;
+            for (int i = 0; i < 70; ++i) update_run(game, 1.0f / 60.0f);
+            game.run->hint_timer = 0.0f;
+            game.run->banner.timer = 0.0f;
+            Loot l;
+            l.kind = LootKind::Coins;
+            l.amount = 40;
+            l.hp = 60;
+            l.max_hp = 90;
+            l.pos = {300, 240};
+            l.ground_y = 600;
+            game.run->loot.push_back(l);
+            l.goblin = true;
+            l.pos = {470, 560};
+            l.ground_y = 560;
+            game.run->loot.push_back(l);
+            Prism pr;
+            pr.pos = {260, 760};
+            pr.t = 2;
+            game.run->prisms.push_back(pr);
         }
         if (page == 7) {
             game.run->rage = 1.0f;
@@ -848,7 +895,7 @@ void render_gallery(Game& game, int page) {
         g_armory.render(game);
         return;
     }
-    if (page >= 27) {
+    if (page >= 27 && page < 54) {
         render_world(game);
         game.bloom.apply(game.canvas, game.canvas_scale, false);
         render_hud(game);
@@ -948,6 +995,9 @@ void render_gallery(Game& game, int page) {
     case 7:
     case 8:
     case 9:
+    case 54:
+    case 55:
+    case 56:
         render_world(game);
         game.bloom.apply(game.canvas, game.canvas_scale, false);
         render_hud(game);

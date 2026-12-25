@@ -26,7 +26,7 @@ struct DifficultySpec {
 inline constexpr std::array<DifficultySpec, static_cast<size_t>(DifficultyMode::Count)> DIFFICULTY_SPECS{{
     {"RECRUIT", "Relaxed pace: -20% foe HP, gentler bosses", 0.80f, 0.78f, 0.82f, 0.92f, 1.25f, 0.65f, 1.00f},
     {"VETERAN", "Balanced tactical challenge & multi-phase bosses", 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},
-    {"NIGHTMARE", "Brutal foes, ruthless bosses (+50% GEMS!)", 1.42f, 1.55f, 1.35f, 1.12f, 0.78f, 1.65f, 1.50f},
+    {"NIGHTMARE", "Brutal foes, ruthless bosses (+50% GEMS!)", 1.58f, 1.70f, 1.40f, 1.12f, 0.78f, 1.65f, 1.50f},
 }};
 
 inline const DifficultySpec& difficulty_spec(DifficultyMode d) {
@@ -115,14 +115,14 @@ inline EnemyStats base_stats(EnemyType t) {
 // Smooth, monotonic 20-stage campaign curve (plus Endless past Stage 20) aligned with Armory + turret progression.
 inline float stage_hp_mult(int stage) {
     if (stage <= 1) return 1.6f;
-    if (stage == 2) return 2.5f;
-    if (stage <= 10) return 3.6f * std::pow(1.34f, static_cast<float>(stage - 3));
-    float s10 = 3.6f * std::pow(1.34f, 7.0f);
+    if (stage == 2) return 3.0f;
+    if (stage <= 10) return 5.0f * std::pow(1.34f, static_cast<float>(stage - 3));
+    float s10 = 5.0f * std::pow(1.34f, 7.0f);
     return s10 * std::pow(1.29f, static_cast<float>(stage - 10));
 }
 
 inline float wave_hp_mult(int wave) {
-    return std::pow(1.25f, static_cast<float>(std::max(wave, 1) - 1));
+    return std::pow(1.28f, static_cast<float>(std::max(wave, 1) - 1));
 }
 
 inline float enemy_hp(EnemyType t, int stage, int wave, bool mini_boss = false) {

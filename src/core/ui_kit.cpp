@@ -333,11 +333,21 @@ void plate(const Gfx& g, Rectangle r, Color fill, Color rim, float cut, bool riv
     cut_plate(inset(r, 7), cut - 3, INK);
     Rectangle in = inset(r, 9);
     cut_plate(in, cut - 4, fill);
-    DrawRectangleGradientV(static_cast<int>(in.x + cut), static_cast<int>(in.y), static_cast<int>(in.width - cut * 2),
-                           static_cast<int>(in.height * 0.5f), Color{255, 255, 255, 26}, Color{255, 255, 255, 0});
-    DrawRectangleGradientV(
-        static_cast<int>(in.x + 2), static_cast<int>(in.y + in.height * 0.55f), static_cast<int>(in.width - 4),
-        static_cast<int>(std::max(0.0f, in.height * 0.45f - cut + 4)), Color{0, 0, 0, 0}, Color{0, 0, 0, 70});
+    // Light from above, shade below, both following the cut corners.
+    float edge = std::max(2.0f, cut - 4), lit = std::max(edge, in.height * 0.5f),
+          dark = std::max(edge, in.height * 0.45f);
+    for (float y = 0; y < edge; y += 2) {
+        float x = edge - y, h = std::min(2.0f, edge - y);
+        DrawRectangleRec({in.x + x, in.y + y, in.width - x * 2, h}, with_alpha(WHITE, 0.1f * (1.0f - y / lit)));
+        DrawRectangleRec({in.x + x, in.y + in.height - y - h, in.width - x * 2, h},
+                         with_alpha(BLACK, 0.27f * (1.0f - y / dark)));
+    }
+    DrawRectangleGradientEx({in.x, in.y + edge, in.width, lit - edge}, with_alpha(WHITE, 0.1f * (1.0f - edge / lit)),
+                            Color{255, 255, 255, 0}, Color{255, 255, 255, 0},
+                            with_alpha(WHITE, 0.1f * (1.0f - edge / lit)));
+    DrawRectangleGradientEx({in.x, in.y + in.height - dark, in.width, dark - edge}, Color{0, 0, 0, 0},
+                            with_alpha(BLACK, 0.27f * (1.0f - edge / dark)),
+                            with_alpha(BLACK, 0.27f * (1.0f - edge / dark)), Color{0, 0, 0, 0});
     line({r.x + cut + 4, r.y + 5}, {r.x + r.width - cut - 4, r.y + 5}, 2, brighten(rim, 0.45f));
     if (rivets && r.width > 120 && r.height > 60) {
         for (float x : {r.x + cut + 4, r.x + r.width - cut - 4})

@@ -25,7 +25,7 @@ inline constexpr std::array<OathDef, OATH_COUNT> OATH_DEFS{{
     {Oath::Famine, "OATH OF FAMINE", "Choose from 2 cards, not 3", 15},
     {Oath::ThinWall, "OATH OF GLASS", "The wall has 40% less HP", 20},
     {Oath::EliteBlood, "OATH OF BLOOD", "Far more elites", 20},
-    {Oath::CruelGates, "OATH OF THORNS", "Gates start twice as low", 10},
+    {Oath::CruelGates, "OATH OF THORNS", "Gates charge at half speed", 10},
     {Oath::Fury, "OATH OF FURY", "Bosses strike faster, break slower", 25},
     {Oath::CostlySteel, "OATH OF RUST", "Turrets cost 60% more", 15},
 }};

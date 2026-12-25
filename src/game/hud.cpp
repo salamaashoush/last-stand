@@ -308,91 +308,164 @@ void draw_evolution(Game& game) {
     ribbon(g, {360, 742}, 540 * std::min(1.0f, k), 80, Color{206, 86, 18, 255}, def.name, 50);
 }
 
+// The link this turret would make on either side of the slot, if any.
+Link link_preview(const Run& run, int slot, TurretType type) {
+    for (int side : {slot - 1, slot + 1}) {
+        if (side < 0 || side >= TURRET_SLOTS) continue;
+        if (Link l = turret_link(type, run.turrets[static_cast<size_t>(side)].type); l != Link::None) return l;
+    }
+    return Link::None;
+}
+
+void draw_link_tag(const Gfx& g, Vec2 c, Link l, float size, float max_w) {
+    const auto& def = link_def(l);
+    float w = std::min(max_w, text_width(g, def.name, size) + size * 1.3f);
+    icon(g, Icon::Bolt, {c.x - w * 0.5f + size * 0.45f, c.y}, size * 0.48f, def.color);
+    text_fit(g, def.name, {c.x + size * 0.6f, c.y + 1}, size, max_w - size * 1.3f, def.color);
+}
+
+void draw_blueprints(Game& game, int slot) {
+    auto& run = *game.run;
+    const auto& g = game.gfx;
+    Vec2 at{TURRET_SLOT_X[slot], TURRET_Y};
+    int options = TURRET_KINDS;
+    if (IsKeyPressed(KEY_RIGHT)) run.build_focus = (run.build_focus + 1) % options;
+    if (IsKeyPressed(KEY_LEFT)) run.build_focus = (run.build_focus + options - 1) % options;
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_UP)) run.build_focus = (run.build_focus + 3) % options;
+    run.build_focus = std::clamp(run.build_focus, 0, options - 1);
+    constexpr float W = 216, H = 158, GAP = 12, TOP = 620;
+    for (int k = 0; k < options; ++k) {
+        Rectangle r{24 + fi(k % 3) * (W + GAP), TOP + fi(k / 3) * (H + GAP), W, H};
+        if (pointer_in(game, r)) run.build_focus = k;
+    }
+    const auto& pick = turret_def(TURRET_DISPLAY_ORDER[static_cast<size_t>(run.build_focus)]);
+    Link pick_link = link_preview(run, slot, pick.type);
+    plate(g, {24, 520, 672, 88}, Color{34, 38, 56, 255}, BRASS, 16, false);
+    text(g, pick.name, {360, 547}, 28, WHITE);
+    text_fit(g, pick_link != Link::None ? link_def(pick_link).desc : pick.blurb, {360, 580}, 21, 600,
+             pick_link != Link::None ? link_def(pick_link).color : PARCH, false);
+    for (int k = 0; k < options; ++k) {
+        const auto& def = turret_def(TURRET_DISPLAY_ORDER[static_cast<size_t>(k)]);
+        bool open = turret_unlocked(def.type, run.unlocked_stage);
+        int cost = turret_upgrade_cost(def.type, 0, run.turret_cost_mult);
+        Rectangle r{24 + fi(k % 3) * (W + GAP), TOP + fi(k / 3) * (H + GAP), W, H};
+        bool focus = run.build_focus == k, afford = open && run.coins >= cost;
+        plate(g, r, open ? Color{44, 50, 72, 255} : Color{26, 26, 36, 255},
+              focus  ? GILT
+              : open ? BRASS
+                     : Color{80, 78, 92, 255},
+              16, false);
+        Vec2 left{r.x + 62, r.y + H * 0.5f};
+        float cx = r.x + 152;
+        draw_turret(g, def.type, 1, left, -PI / 2 + std::sin(game.time * 1.4f + fi(k)) * 0.4f, 0, game.time, 1);
+        if (!open) {
+            DrawRectangleRec({r.x + 12, r.y + 12, r.width - 24, r.height - 24}, Color{10, 8, 18, 170});
+            icon(g, Icon::Lock, left, 25, Color{190, 186, 206, 255});
+            icon(g, Icon::Flag, {cx - 20, left.y}, 17, Color{236, 92, 74, 255}, game.time);
+            text(g, std::format("{}", def.unlock_stage), {cx + 18, left.y + 1}, 32, PARCH);
+            continue;
+        }
+        Link l = link_preview(run, slot, def.type);
+        float dy = l != Link::None ? -14.0f : 0.0f;
+        std::string price = std::format("{}", cost);
+        text_fit(g, def.name, {cx, left.y - 24 + dy}, 20, 104, WHITE);
+        chip(g, {cx - chip_width(g, price, 23) * 0.5f, left.y + 15 + dy}, Icon::Coin, price,
+             afford ? GILT : Color{220, 110, 100, 255}, 23);
+        if (l != Link::None) draw_link_tag(g, {cx, left.y + 44}, l, 15, 102);
+        if (hit(game, r) || (focus && IsKeyPressed(KEY_ENTER))) {
+            if (afford) {
+                build_or_upgrade(game, slot, def.type);
+                run.build_slot = -1;
+                return;
+            }
+            game.sound.play(Sfx::GateBad, 0.6f);
+        }
+    }
+    ring(g, at, 48 + std::sin(game.time * 6) * 3, GILT);
+}
+
+// The fork at level 3: two cards, one decision, no way back.
+void draw_masteries(Game& game, int slot, float top) {
+    auto& run = *game.run;
+    const auto& g = game.gfx;
+    const auto t = run.turrets[static_cast<size_t>(slot)];
+    int cost = turret_upgrade_cost(t.type, t.level, run.turret_cost_mult);
+    if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) run.build_focus = run.build_focus == 0 ? 1 : 0;
+    for (int k = 0; k < 2; ++k) {
+        const auto& sp = turret_spec(t.type, k + 1);
+        Rectangle r{104 + fi(k) * 262, top, 250, 210};
+        if (pointer_in(game, r)) run.build_focus = k;
+        bool focus = std::min(run.build_focus, 1) == k;
+        float cx = r.x + r.width * 0.5f;
+        plate(g, r, Color{58, 48, 78, 255}, focus ? GILT : BRASS, 16, false);
+        glow(g, {cx, r.y + 72}, 78, with_alpha(turret_def(t.type).color, focus ? 0.45f : 0.22f));
+        draw_turret(g, t.type, 3, {cx, r.y + 76}, -PI / 2, 0, game.time + fi(k), 0.5f + 0.5f * std::sin(game.time * 3),
+                    k + 1);
+        text_fit(g, sp.name, {cx, r.y + 142}, 27, 214, WHITE);
+        text_fit(g, sp.desc, {cx, r.y + 174}, 17, 216, PARCH, false);
+        if (hit(game, r) || (focus && IsKeyPressed(KEY_ENTER))) {
+            if (run.coins >= cost) {
+                build_or_upgrade(game, slot, t.type, k + 1);
+                return;
+            }
+            game.sound.play(Sfx::GateBad, 0.6f);
+        }
+    }
+}
+
 void draw_build_menu(Game& game) {
     auto& run = *game.run;
     const auto& g = game.gfx;
     int slot = run.build_slot;
     auto& t = run.turrets[static_cast<size_t>(slot)];
-    Vec2 at{TURRET_SLOT_X[slot], TURRET_Y};
-    bool empty = t.type == TurretType::None;
     auto close = [&] { run.build_slot = -1; };
-    DrawRectangleGradientV(0, 480, VIRTUAL_W, 510, Color{6, 4, 14, 0}, Color{6, 4, 14, 190});
-    if (empty) {
-        // Blueprints fan out over the slot.
-        int options = TURRET_KINDS;
-        if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_DOWN)) run.build_focus = (run.build_focus + 1) % options;
-        if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_UP)) run.build_focus = (run.build_focus + options - 1) % options;
-        run.build_focus = std::clamp(run.build_focus, 0, options - 1);
-        for (int k = 0; k < options; ++k) {
-            const auto& def = turret_def(TURRET_DISPLAY_ORDER[static_cast<size_t>(k)]);
-            bool open = turret_unlocked(def.type, run.unlocked_stage);
-            int cost = turret_upgrade_cost(def.type, 0, run.turret_cost_mult);
-            Rectangle r{24 + fi(k % 3) * 228, 640 + fi(k / 3) * 164, 216, 150};
-            if (pointer_in(game, r)) run.build_focus = k;
-            bool focus = run.build_focus == k, afford = open && run.coins >= cost;
-            if (!focus)
-                line({r.x + r.width * 0.5f, r.y + r.height}, at, 2, Color{255, 220, 140, 26});
-            else
-                line({r.x + r.width * 0.5f, r.y + r.height}, at, 4, Color{255, 220, 140, 150});
-            plate(g, r, open ? Color{44, 50, 72, 255} : Color{26, 26, 36, 255},
-                  focus  ? GILT
-                  : open ? BRASS
-                         : Color{80, 78, 92, 255},
-                  16, false);
-            draw_turret(g, def.type, 1, {r.x + 60, r.y + 78}, -PI / 2 + std::sin(game.time * 1.4f + fi(k)) * 0.4f, 0,
-                        game.time, 1);
-            if (!open) {
-                DrawRectangleRec({r.x + 12, r.y + 12, r.width - 24, r.height - 24}, Color{10, 8, 18, 170});
-                icon(g, Icon::Lock, {r.x + 60, r.y + 70}, 25, Color{190, 186, 206, 255});
-                icon(g, Icon::Flag, {r.x + 134, r.y + 74}, 17, Color{236, 92, 74, 255}, game.time);
-                text(g, std::format("{}", def.unlock_stage), {r.x + 172, r.y + 75}, 32, PARCH);
-            } else {
-                text_fit(g, def.name, {r.x + 150, r.y + 44}, 21, 106, WHITE);
-                chip(g, {r.x + 102, r.y + 94}, Icon::Coin, std::format("{}", cost),
-                     afford ? GILT : Color{220, 110, 100, 255}, 24);
-            }
-            if (open && (hit(game, r) || (focus && IsKeyPressed(KEY_ENTER)))) {
-                if (afford) {
-                    build_or_upgrade(game, slot, def.type);
-                    close();
-                    return;
-                }
-                game.sound.play(Sfx::GateBad, 0.6f);
-            }
-        }
+    DrawRectangleGradientV(0, 400, VIRTUAL_W, 590, Color{6, 4, 14, 0}, Color{6, 4, 14, 200});
+    if (t.type == TurretType::None) {
+        draw_blueprints(game, slot);
     } else {
         const auto& def = turret_def(t.type);
-        float cx = std::clamp(at.x, 250.0f, 470.0f);
-        Rectangle r{cx - 230, 640, 460, 290};
-        line({at.x, r.y + r.height}, at, 4, Color{255, 220, 140, 150});
-        plate(g, r, Color{40, 46, 66, 255}, t.level >= 5 ? GILT : BRASS, 20);
-        medal(g, {r.x + 92, r.y + 96}, 68, Color{66, 74, 104, 255}, BRASS, t.overdrive_t > 0, game.time);
-        draw_turret(g, t.type, t.level, {r.x + 92, r.y + 100}, -PI / 2, 0, game.time, 1);
-        text_fit(g, def.name, {r.x + 306, r.y + 44}, 30, 250, WHITE);
-        pips(g, {r.x + 306, r.y + 80}, t.level, TURRET_MAX_LEVEL, 10, GILT);
-        const char* perk = t.level < 3 ? def.perk_lv3 : def.perk_lv5;
-        text_fit(g, perk, {r.x + 306, r.y + 118}, 17, 262, Color{255, 222, 150, 255}, false);
-        auto d = difficulty_for(run);
-        float now = turret_damage(t.type, t.level, d.stage) * run.stats.turret_damage_mult /
-                    (turret_interval(t.type, t.level) / run.stats.turret_rate_mult);
-        chip(g, {r.x + 186, r.y + 152}, Icon::Sword, compact(static_cast<long long>(now)), Color{255, 150, 120, 255},
-             21);
-        if (t.level < TURRET_MAX_LEVEL) {
-            float next = turret_damage(t.type, t.level + 1, d.stage) * run.stats.turret_damage_mult /
-                         (turret_interval(t.type, t.level + 1) / run.stats.turret_rate_mult);
-            icon(g, Icon::Arrow, {r.x + 306, r.y + 152}, 11, Color{130, 255, 160, 255});
-            text(g, compact(static_cast<long long>(next)), {r.x + 326, r.y + 153}, 23, Color{130, 255, 160, 255},
-                 Align::Left);
-            int cost = turret_upgrade_cost(t.type, t.level, run.turret_cost_mult);
-            if (slab_button(game, {r.x + 24, r.y + 190, 300, 72}, Icon::Coin, std::format("{}", cost),
-                            Color{56, 158, 78, 255}, run.coins >= cost, KEY_ENTER, 34)) {
+        bool fork = t.level == TURRET_SPEC_LEVEL - 1;
+        bool full = t.level >= TURRET_MAX_LEVEL;
+        Rectangle r{80, fork ? 440.0f : 640.0f, 560, fork ? 500.0f : 300.0f};
+        plate(g, r, Color{40, 46, 66, 255}, full ? GILT : BRASS, 20);
+        medal(g, {r.x + 104, r.y + 104}, 70, Color{66, 74, 104, 255}, BRASS, t.overdrive_t > 0, game.time);
+        draw_turret(g, t.type, t.level, {r.x + 104, r.y + 106}, -PI / 2, 0, game.time, 1, t.spec);
+        float cx = r.x + 366;
+        text_fit(g, t.spec > 0 ? turret_spec(t.type, t.spec).name : def.name, {cx, r.y + 42}, 31, 320, WHITE);
+        pips(g, {cx, r.y + 78}, t.level, TURRET_MAX_LEVEL, 10, GILT);
+        std::string_view note = fork                              ? "CHOOSE A MASTERY"
+                                : t.level == TURRET_MAX_LEVEL - 1 ? def.apex
+                                : t.spec > 0                      ? turret_spec(t.type, t.spec).desc
+                                                                  : def.blurb;
+        text_fit(g, note, {cx, r.y + 112}, 19, 340, PARCH, false);
+        Link links[2] = {slot_link(run, slot - 1), slot_link(run, slot)};
+        int n = (links[0] != Link::None) + (links[1] != Link::None);
+        float lx = cx - (n == 2 ? 86.0f : 0.0f);
+        for (Link l : links) {
+            if (l == Link::None) continue;
+            draw_link_tag(g, {lx, r.y + 150}, l, 18, 164);
+            lx += 172;
+        }
+        if (n == 0) {
+            icon(g, Icon::Bolt, {cx - text_width(g, def.ultimate, 18) * 0.5f - 16, r.y + 150}, 9, GILT);
+            text(g, def.ultimate, {cx, r.y + 151}, 18, GILT);
+        }
+        int cost = full ? overdrive_cost(run) : turret_upgrade_cost(t.type, t.level, run.turret_cost_mult);
+        float by = r.y + r.height - 98;
+        if (fork) {
+            draw_masteries(game, slot, r.y + 186);
+            std::string price = std::format("{}", cost);
+            chip(g, {r.x + 206 - chip_width(g, price, 32) * 0.5f, by + 36}, Icon::Coin, price,
+                 run.coins >= cost ? GILT : Color{220, 110, 100, 255}, 32);
+        } else if (!full) {
+            if (slab_button(game, {r.x + 28, by, 372, 72}, Icon::Coin, std::format("{}", cost), Color{56, 158, 78, 255},
+                            run.coins >= cost, KEY_ENTER, 34)) {
                 build_or_upgrade(game, slot, t.type);
                 return;
             }
         } else {
-            int cost = overdrive_cost(run);
             bool on = t.overdrive_t > 0.0f;
-            if (slab_button(game, {r.x + 24, r.y + 190, 300, 72}, on ? Icon::Flame : Icon::Coin,
+            if (slab_button(game, {r.x + 28, by, 372, 72}, on ? Icon::Flame : Icon::Coin,
                             on ? "OVERDRIVE" : std::format("{}  OVERDRIVE", cost), Color{214, 92, 28, 255},
                             !on && run.coins >= cost, KEY_ENTER, 28)) {
                 overdrive_turret(game, slot);
@@ -400,7 +473,9 @@ void draw_build_menu(Game& game) {
                 return;
             }
         }
-        if (slab_button(game, {r.x + 336, r.y + 190, 100, 72}, Icon::Close, "", Color{168, 52, 52, 255}, true, KEY_S)) {
+        if (slab_button(game, {r.x + 412, by, 120, 72}, Icon::Close,
+                        compact(turret_refund(t.type, t.level, run.turret_cost_mult)), Color{168, 52, 52, 255}, true,
+                        KEY_X, 24)) {
             sell_turret(game, slot);
             close();
             return;
@@ -789,7 +864,7 @@ void render_hud(Game& game) {
         float k = std::clamp(run.combo_timer / 2.4f, 0.0f, 1.0f);
         Color c = mix(Color{255, 190, 60, 255}, Color{255, 50, 50, 255}, std::min(1.0f, fi(run.combo) / 300.0f));
         float size = 40 + std::min(26.0f, fi(run.combo) * 0.07f);
-        Vec2 at{634, run.boss_alive() ? 860.0f : 900.0f};
+        Vec2 at{634, 850.0f};
         icon(g, Icon::Flame, at + Vec2{0, -size * 0.78f}, size * 0.4f, with_alpha(c, 0.35f + 0.65f * k), game.time);
         text(g, std::format("{}", run.combo), at, size, with_alpha(c, 0.5f + 0.5f * k));
         DrawRectangleRec({at.x - 38, at.y + size * 0.5f, 76 * k, 5}, with_alpha(c, 0.9f));
@@ -813,6 +888,16 @@ void render_hud(Game& game) {
     if (live && run.collapse_t < 0.0f) {
         for (int s = 0; s < TURRET_SLOTS; ++s) {
             key_hint(game, {TURRET_SLOT_X[s] + 30, TURRET_Y - 30}, KEY_ONE + s);
+            const auto& t = run.turrets[static_cast<size_t>(s)];
+            if (run.build_slot < 0 && t.type != TurretType::None && t.charge >= 1.0f && t.jam_timer <= 0.0f) {
+                static constexpr int keys[TURRET_SLOTS] = {KEY_Z, KEY_X, KEY_C, KEY_V};
+                float bob = std::sin(game.time * 5.0f + fi(s)) * 3.0f;
+                if (medal_button(game, {TURRET_SLOT_X[s], TURRET_Y - 78 + bob}, 29, Icon::Bolt,
+                                 darken(turret_def(t.type).color, 0.2f), true, keys[s], true)) {
+                    if (fire_ultimate(game, s))
+                        run.banner = {turret_def(t.type).ultimate, "", turret_def(t.type).color, 1.1f, 1.1f, true};
+                }
+            }
             if (s != run.build_slot && hit(game, {TURRET_SLOT_X[s] - 40, TURRET_Y - 40, 80, 80})) {
                 run.build_slot = s;
                 game.sound.play(Sfx::Click, 0.7f);

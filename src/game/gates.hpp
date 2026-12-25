@@ -2,175 +2,124 @@
 #include "core/rng.hpp"
 #include "core/types.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
 namespace ls {
 
 inline constexpr int MAX_SOLDIERS = 999;
-inline constexpr int MUL_STEP_POINTS = 12;
-inline constexpr int STAT_STEP = 1;
-inline constexpr int STAT_MAX = 15;
-inline constexpr int STAT_MIN = -40;
+inline constexpr int GATE_LEVELS = 5;
+inline constexpr float GATE_SECONDS_PER_LEVEL = 1.5f;
 
-// Gates follow the genre's two-colour rule: a blue gate climbs with every bullet that lands,
-// a red gate gets worse with every bullet that lands. Add gates carry a signed count; mul
-// gates carry a factor where negative values divide (value -2 is "÷2").
+// A gate is an investment. Shots charge it as they fly through, and every full charge moves it
+// one step along a ladder fixed when it appeared.
+//
+// Safe gates start small and good. Cursed gates start as a loss, and only squads that stay on
+// them long enough to purify them collect a prize no safe gate can match.
 struct GateState {
     GateKind kind{GateKind::Add};
-    int value{0};
-    bool red{false};
-    int hit_accum{0};
-    int points{0};
+    bool cursed{false};
+    int level{0};
+    float charge{0.0f};
+    std::array<int, GATE_LEVELS> ladder{};
+
+    int value() const { return ladder[static_cast<size_t>(level)]; }
+    bool good() const { return value() > 0; }
+    bool maxed() const { return level >= GATE_LEVELS - 1; }
 };
 
 inline bool gate_is_stat(GateKind k) {
     return k == GateKind::Rate || k == GateKind::Power || k == GateKind::Crit || k == GateKind::Turret;
 }
 
-// Gate growth is paced against the squad's raw fire output, so a 5-man squad and a
-// 200-man squad both need several seconds of focused fire to move a gate meaningfully.
-inline int hits_per_point(float shots_per_sec) {
-    return std::clamp(static_cast<int>(std::lround(shots_per_sec / 1.2f)), 2, 400);
+// Big squads recruit at a discount, so gates keep mattering without compounding out of control.
+inline float gate_scale(int soldiers) {
+    float s = static_cast<float>(std::max(1, soldiers));
+    return s <= 50.0f ? s : 50.0f + (s - 50.0f) * 0.22f;
 }
 
-inline int add_step(int soldiers) {
-    return std::max(1, soldiers / 30);
-}
-
-// Shooting can lift a blue add gate to at most +30% of a small squad and +10% of a crowd, so
-// growth stays a reward rather than an exponential that outruns every enemy curve.
-inline int add_cap(int soldiers) {
-    return std::max(3, std::min(soldiers * 3 / 10, 12 + soldiers / 10));
-}
-
-// Returns true when the gate's displayed value changed.
-inline bool gate_hit(GateState& g, int hits_needed, float growth, int soldiers) {
-    g.hit_accum += 1;
-    if (g.hit_accum < hits_needed) return false;
-    g.hit_accum = 0;
-    int pts = std::max(1, static_cast<int>(std::lround(growth)));
-    g.points += pts;
-    if (g.kind == GateKind::Add) {
-        if (g.red) {
-            g.value -= pts * add_step(soldiers);
-            return true;
-        }
-        int cap = add_cap(soldiers);
-        if (g.value >= cap) return false;
-        g.value = std::min(cap, g.value + pts * add_step(soldiers));
-        return true;
+inline GateState make_gate(GateKind kind, bool cursed, int soldiers) {
+    GateState g;
+    g.kind = kind;
+    g.cursed = cursed;
+    if (kind == GateKind::Mul) {
+        // Percent of the squad: a cursed doubling is the biggest swing on the field.
+        g.cursed = true;
+        g.ladder = {-50, -25, 25, 60, 100};
+        return g;
     }
-    if (gate_is_stat(g.kind)) {
-        int before = g.value;
-        g.value = g.red ? std::max(STAT_MIN, g.value - STAT_STEP * pts) : std::min(STAT_MAX, g.value + STAT_STEP * pts);
-        return g.value != before;
-    }
-    if (g.points < MUL_STEP_POINTS) return false;
-    g.points = 0;
-    if (g.red) {
-        if (g.value > -4) {
-            g.value -= 1;
-            return true;
-        }
-        return false;
-    }
-    if (g.value < 3) {
-        g.value += 1;
-        return true;
-    }
-    return false;
-}
-
-// The state after `hits` more bullets, without stepping through them one by one.
-inline GateState gate_after_hits(GateState g, int hits, int hits_needed, float growth, int soldiers) {
-    int total = g.hit_accum + std::max(0, hits);
-    int triggers = total / hits_needed;
-    g.hit_accum = total % hits_needed;
-    if (triggers == 0) return g;
-    int pts = std::max(1, static_cast<int>(std::lround(growth)));
-    switch (g.kind) {
-    case GateKind::Add: {
-        g.points += triggers * pts;
-        int delta = triggers * pts * add_step(soldiers);
-        if (g.red) {
-            g.value -= delta;
-        } else if (g.value < add_cap(soldiers)) {
-            g.value = std::min(add_cap(soldiers), g.value + delta);
+    if (kind == GateKind::Add) {
+        float s = gate_scale(soldiers);
+        int step = std::max(1, static_cast<int>(std::lround(s * 0.038f)));
+        int base = 1 + static_cast<int>(s * 0.05f);
+        if (!cursed) {
+            for (int i = 0; i < GATE_LEVELS; ++i) g.ladder[static_cast<size_t>(i)] = base + step * i;
+        } else {
+            g.ladder = {-(2 + static_cast<int>(s * 0.2f)), -(1 + static_cast<int>(s * 0.1f)), base + step * 3,
+                        base + step * 6, base + step * 9};
         }
         return g;
     }
-    case GateKind::Rate:
-    case GateKind::Power:
-    case GateKind::Crit:
-    case GateKind::Turret:
-        g.points += triggers * pts;
-        g.value = g.red ? std::max(STAT_MIN, g.value - STAT_STEP * pts * triggers)
-                        : std::min(STAT_MAX, g.value + STAT_STEP * pts * triggers);
-        return g;
-    case GateKind::Mul:
-        for (int t = 0; t < triggers; ++t) {
-            g.points += pts;
-            if (g.points < MUL_STEP_POINTS) continue;
-            g.points = 0;
-            if (g.red && g.value > -4) g.value -= 1;
-            if (!g.red && g.value < 3) g.value += 1;
-        }
-        return g;
-    }
+    if (!cursed)
+        g.ladder = {4, 7, 10, 13, 17};
+    else
+        g.ladder = {-12, -5, 14, 23, 34};
+    if (kind == GateKind::Turret)
+        for (int& v : g.ladder) v = v * 3 / 2;
     return g;
 }
 
-inline int apply_gate(int soldiers, const GateState& g) {
-    long long out = soldiers;
-    if (gate_is_stat(g.kind)) return soldiers;
-    if (g.kind == GateKind::Add) {
-        out = soldiers + static_cast<long long>(g.value);
-    } else if (g.value > 0) {
-        out = static_cast<long long>(soldiers) * g.value;
-    } else if (g.value < 0) {
-        int d = -g.value;
-        out = (soldiers + d - 1) / d;
+// How many shots fill one level: a few seconds of the whole squad's fire, whatever its size.
+inline float shots_per_level(float shots_per_sec) {
+    return std::max(3.0f, shots_per_sec * GATE_SECONDS_PER_LEVEL);
+}
+
+// Adds charge, in levels. Returns how many levels the gate climbed.
+inline int gate_charge(GateState& g, float levels) {
+    if (g.maxed()) return 0;
+    g.charge += levels;
+    int climbed = 0;
+    while (g.charge >= 1.0f && !g.maxed()) {
+        g.charge -= 1.0f;
+        g.level++;
+        climbed++;
     }
-    return static_cast<int>(std::clamp(out, 1LL, static_cast<long long>(MAX_SOLDIERS)));
+    if (g.maxed()) g.charge = 0.0f;
+    return climbed;
 }
 
-inline bool gate_is_good(const GateState& g) {
-    return g.value > 0 && !(g.kind == GateKind::Mul && g.value == 1);
+inline int apply_gate(int soldiers, const GateState& g) {
+    if (gate_is_stat(g.kind)) return soldiers;
+    int v = g.value();
+    int out =
+        g.kind == GateKind::Add
+            ? soldiers + v
+            : static_cast<int>(std::lround(static_cast<float>(soldiers) * (1.0f + static_cast<float>(v) / 100.0f)));
+    return std::clamp(out, 1, MAX_SOLDIERS);
 }
 
-// Every row spans the field, so the squad passes exactly one gate. Each row has at least one
-// blue gate that starts below zero and has to be shot positive in time, and at least one red
-// trap that only gets worse if the squad fires into it.
+// Rows pose a question: two different goods, or a sure thing beside a gamble. Two of the same
+// kind side by side would be arithmetic, not a choice.
 inline std::vector<GateState> roll_gate_row(Rng& rng, int wave, int soldiers, int lanes) {
+    static constexpr std::array<GateKind, 5> stats{GateKind::Rate, GateKind::Power, GateKind::Crit, GateKind::Turret,
+                                                   GateKind::Power};
     std::vector<GateState> row;
-    int scale = add_step(soldiers);
-    int blue_lane = rng.range(0, lanes - 1);
-    int red_lane = (blue_lane + rng.range(1, lanes - 1)) % lanes;
+    float curse = std::min(0.6f, 0.28f + 0.035f * static_cast<float>(wave));
+    int cursed_lane = rng.chance(curse) ? rng.range(0, lanes - 1) : -1;
+    int recruit_lane = rng.range(0, lanes - 1);
+    std::vector<GateKind> used;
     for (int i = 0; i < lanes; ++i) {
-        GateState g;
-        g.red = i == red_lane || (i != blue_lane && rng.chance(0.5f));
-        if (rng.chance(0.20f)) {
-            // Stat gates change the whole squad's guns or turrets for the rest of the run, in percent.
-            int stat_roll = rng.range(0, 99);
-            if (stat_roll < 36)
-                g.kind = GateKind::Rate;
-            else if (stat_roll < 72)
-                g.kind = GateKind::Power;
-            else if (stat_roll < 88)
-                g.kind = GateKind::Crit;
-            else
-                g.kind = GateKind::Turret;
-            g.value = g.red ? -rng.range(4, 10) : -rng.range(2, 8);
-        } else if (rng.chance(soldiers > 200 ? 0.02f : soldiers > 80 ? 0.05f : 0.14f)) {
-            g.kind = GateKind::Mul;
-            g.value = g.red ? -2 : (rng.chance(0.4f) ? 2 : 1);
-        } else if (g.red) {
-            g.value = -rng.range(2, 6 + wave) * scale;
-        } else {
-            g.value = -rng.range(2, 6 + wave / 2) * scale;
+        GateKind k = GateKind::Add;
+        if (i != recruit_lane) {
+            do {
+                k = stats[static_cast<size_t>(rng.range(0, 4))];
+            } while (std::ranges::find(used, k) != used.end());
+        } else if (i == cursed_lane && rng.chance(soldiers > 120 ? 0.05f : 0.35f)) {
+            k = GateKind::Mul;
         }
-        row.push_back(g);
+        used.push_back(k);
+        row.push_back(make_gate(k, i == cursed_lane, soldiers));
     }
     return row;
 }

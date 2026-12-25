@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
+#include <string_view>
 
 using namespace ls;
 
@@ -75,4 +76,27 @@ TEST_CASE("turret upgrades cost more and selling refunds half", "[turrets]") {
     }
     int spent = turret_upgrade_cost(TurretType::Tesla, 0) + turret_upgrade_cost(TurretType::Tesla, 1);
     CHECK(turret_refund(TurretType::Tesla, 2) == spent / 2);
+}
+
+TEST_CASE("every turret has two masteries that hit differently", "[turrets]") {
+    for (int t = 1; t <= TURRET_KINDS; ++t) {
+        auto tt = static_cast<TurretType>(t);
+        const auto &a = turret_spec(tt, 1), &b = turret_spec(tt, 2);
+        CHECK(std::string_view(a.name) != std::string_view(b.name));
+        CHECK(a.damage_mult / a.interval_mult > 0.5f);
+        CHECK(b.damage_mult / b.interval_mult > 0.5f);
+    }
+}
+
+TEST_CASE("turret links ignore order and every turret can take part in one", "[turrets]") {
+    for (int a = 1; a <= TURRET_KINDS; ++a) {
+        bool any = false;
+        for (int b = 1; b <= TURRET_KINDS; ++b) {
+            auto x = static_cast<TurretType>(a), y = static_cast<TurretType>(b);
+            CHECK(turret_link(x, y) == turret_link(y, x));
+            any |= a != b && turret_link(x, y) != Link::None;
+        }
+        CHECK(any);
+        CHECK(turret_link(static_cast<TurretType>(a), TurretType::None) == Link::None);
+    }
 }
