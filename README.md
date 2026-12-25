@@ -1,9 +1,9 @@
 # Last Stand
 
 A portrait horde-defense arcade game: hold the fortress wall while hundreds of monsters pour down the
-screen, grow your squad through tactical math & stat gates, break open locked loot, evolve upgrade
-cards into absurd builds, deploy 6 evolving wall turrets, unleash family hero powers (**Omar, Ali &
-Dad Salama**), and conquer a **10-stage handcrafted campaign** plus infinite **Endless Mode**.
+screen. Charge gates and pass under the right one, crack open supply drops, build turrets that master
+one of two paths, pair cards into evolutions, unleash family hero powers (**Omar, Ali & Dad Salama**),
+and fight through a **20-stage campaign** plus infinite **Endless Mode**.
 
 Built in C++23 on raylib 6.2, playable on desktop and heavily optimized for mobile browsers (touch,
 mouse, or keyboard).
@@ -23,16 +23,17 @@ mouse, or keyboard).
   Drag (or hold `A`/`D`, arrow keys) to move along the wall, and press `F` to switch between
   **Line** (balanced), **Wedge** (`+20%` damage / `+10%` crit), and **Guard** (`-20%` wall damage)
   formations.
-- **Gates are a choice, not a freebie.** Every gate row spans the whole field, so you pass through
-  one lane. Shoot blue gates (`+`, `×`, `FIRE RATE`, `DAMAGE`, `CRIT CHANCE`, `TURRET DMG`) to boost
-  their values while dodging red traps (`-`, `÷`).
-- **Locked loot.** Rewards drift down sealed in the stage's material (ice, wooden crates, stone,
-  iron cages, or magma crystal). Shatter them for extra soldiers, a free turret, a free card, coins,
-  or gems before they crash into your wall.
-- **28 upgrade cards & 7 evolutions.** Level up mid-run to stack weapons, elemental effects, turret
-  overclock, field engineers, and hero charge — and pair cards to unlock 7 evolutions (**Bullet
-  Storm**, **Inferno**, **Thunder God**, **Shatter**, **Orbital Fury**, **Aegis Wall**, and
-  **Phantom Split**).
+- **Gates are an investment.** Shots charge a gate as they fly through it and carry on into the
+  horde. Safe gates start small and climb. Cursed gates start as a loss, and pay more than any safe
+  gate if you stay on them long enough to purify them. Stand under the one you want, or slip between
+  them and take neither.
+- **Prisms rewrite your fire.** Drifting frames split, explode, freeze, pierce or home every shot
+  fired through them, so where you stand changes what you shoot.
+- **Supply drops.** Crates parachute in among the horde, throw your shots back at nearby enemies,
+  spill coins as they crack and burst like a bomb. Goblins sprint across with the same rewards.
+- **40 cards, 5 ability slots, 5 passive slots.** Abilities such as meteors, saw drones and wolf
+  packs fight on their own. The right pair of cards evolves into one of 13 stronger forms.
+- **16 relics.** Offered three times a run, each one bends the rules for the rest of it.
 - **Family hero powers (Omar, Ali & Salama) + V-Formation Airstrike.**
   - **Ali (`Q`)**: Strikes a sunglasses peace sign, charming monsters with floating hearts, healing
     the wall, and bursting bonus coins.
@@ -42,21 +43,17 @@ mouse, or keyboard).
     and blasts back monsters crowding the wall.
   - **Airstrike (`Space`)**: Calls in a 3-jet swept-wing fighter squadron with forward autocannon
     strafing and finned carpet-bombing (upgraded to Napalm firestorms with *Orbital Fury*).
-- **6 evolving turrets (Lv1 → Lv3 → Lv5).** Four wall slots take **Cannon**, **Flamer**, **Tesla**,
-  **Cryo Nova**, **Railbeam**, and **Missile Pod** (homing rocket swarms). Every turret evolves
-  visually and gains unique **Lv3** and **Lv5** apex perks (twin siege shells, storm novas, napalm
-  pools, hyper-crit beams, ice shards, and 6-rocket cluster barrages).
+- **6 turrets, 12 masteries.** At level 3 a turret commits to one of two paths: Mortar or Gatling,
+  Storm or Overload, Dragon or Furnace, and so on. Neighbours link up (Cannon beside Flamer sets the
+  ground alight), and every turret charges an ultimate you trigger yourself.
 - **8 soldier classes & squad synergies.** **Rifleman, Gunner, Shotgunner, Sniper, Grenadier,
   Flamer, Cryo Trooper, and Volt Trooper**, each with unique projectiles, passives, and Armory
   levels (up to Lv10). Field up to 4 classes in your Active Squad to trigger **Combined Arms**,
   **Bullet Hose**, **Ordnance**, and **Elemental** synergies.
-- **Progressive unlocks every stage.** Clearing each stage automatically unlocks new turrets, free
-  soldier weapons (auto-deployed into open squad slots), squad slots, or free upgrades — celebrated
-  on the Victory screen and previewed on each stage card.
-- **10 handcrafted stages + Endless Mode.** Every campaign stage features its own visual theme,
-  biome hazard, paced enemy introductions (14 enemy types total including *Healers*, *Burrowers*,
-  *Berserkers*, and *Warlords*), and a **handcrafted signature Boss + Mini-Boss** culminating in
-  **Stage 10: Eclipse Throne (*Malakor, Eclipse Sovereign*)**.
+- **A lot to work towards.** A War Tree of 12 keystones and 8 upgrades, soldier levels, hero levels,
+  60 ranks, a relic vault, quests, a daily battle, and oaths that make runs harder for more gems.
+- **20 stages, 20 bosses.** Every stage has its own battlefield, hazard and boss. Bosses telegraph
+  their signature move; punish the wind-up to fill the break bar and stun them.
 - **Escalating Endless Mode.** Unlocked after Stage 3: shifts realms and twists every 5 waves,
   awards Wall repairs, Gems, and free upgrade cards on 5/10-wave milestones, spawns **Double
   Bosses** from Wave 20+, and tracks live personal-best records.
@@ -86,14 +83,15 @@ Everything works with touch, mouse, or keyboard:
 - **Change formation:** `F` (Line / Wedge / Guard).
 - **Hero powers:** `Q` (Ali), `W` (Salama *Baba Boom*), `E` (Omar *Yalla* Rally).
 - **Airstrike:** `Space`.
-- **Turret slots:** Tap a wall slot or press `1`–`4`, then Up / Down and `Enter` to build/upgrade,
-  `S` to sell, `Esc` to close.
+- **Turret slots:** Tap a wall slot or press `1`-`4`, then arrow keys and `Enter` to build, upgrade
+  or choose a mastery, `S` to sell, `Esc` to close.
+- **Turret ultimates:** Tap the bolt above a charged turret, or `Z` / `X` / `C` / `V`.
 - **Repair wall:** `R`.
 - **Game speed:** Tap the `1x` button (top-right) or press `S` while paused (`1x` / `1.5x` / `2x`).
 - **Upgrade cards:** `1` / `2` / `3`, or Left / Right and `Enter` (`R` to reroll).
 - **Pause & Mute:** `Esc` or `P` to pause; `M` in the pause menu to mute/unmute all audio.
-- **Menus:** `Enter` confirms, Left / Right picks a stage, `A` opens the Armory, `M` opens Missions,
-  `Tab` switches Armory tabs, `F` deploys or benches a unit.
+- **Menus:** `Enter` confirms. `T` War Tree, `H` heroes, `M` map, `A` squad, `V` relic vault,
+  `Q` quests. `F` fields or benches a unit.
 
 ## Building
 
@@ -104,24 +102,27 @@ libxcursor-dev libxi-dev`.
 ```bash
 make run        # debug build and run
 make release    # optimized build
-make test       # unit tests (31 Catch2 suites)
+make test       # unit tests (48 Catch2 cases)
 make web        # browser build (needs emsdk; set EMSDK if it is not in ~/emsdk)
 make web-serve  # serve build-web on http://localhost:8080
 ```
 
 ## Development tools
 
-Four built-in modes make balancing, visual QA, and regression testing fast without playing by hand:
+Built-in modes make balancing and visual checks fast without playing by hand:
 
-- `LS_PROBE=1`: Runs deterministic combat experiments verifying all 28 cards, 7 evolutions, multi-level
-  scaling, all 8 Armory upgrades, family hero powers, formations, all 8 units (Lv1 vs Lv6), and all
-  6 turrets (Lv1 → Lv3 → Lv5).
-- `LS_HEADLESS=<runs>`: Simulates full runs headlessly with the autopilot playing and spending gems
-  between stages (`LS_STAGE` picks starting stage, `LS_REPEAT=1` replays fresh).
+- `LS_PROBE=1`: Runs controlled fights and reports whether every card, evolution, upgrade, hero power,
+  unit, turret mastery, link, ultimate and prism does something measurable.
+- `LS_HEADLESS=<runs>`: Simulates full runs with the autopilot playing and spending gems between
+  stages. `LS_SEED`, `LS_STAGE`, `LS_DIFFICULTY` (0-2) and `LS_OATHS` set the scene; `LS_REPEAT=1`
+  replays fresh and `LS_NODODGE=1` stands still under boss strikes.
 - `LS_AUTOPILOT=1`: Runs the autopilot in a live window; combine with `LS_SHOT_DIR=<dir>`,
-  `LS_SHOT_EVERY=<seconds>`, and `LS_SPEED=<n>` to capture live gameplay screenshots.
-- `LS_GALLERY=<dir>`: Renders all 23 visual QA sheets (enemies, units, turrets, projectiles,
-  explosion timelapses, cards, stage themes, biome walls, bosses, heroes, and UI screens) into PNGs.
+  `LS_SHOT_EVERY=<seconds>`, `LS_SPEED=<n>` and `LS_WAVE=<n>` to capture gameplay. `LS_PERF=1` logs
+  frame times.
+- `LS_GALLERY=<dir>`: Renders every screen and asset sheet to PNG. `LS_PAGES="10 53"` picks pages.
+- `LS_CLOSEUP=<group>` with `LS_GALLERY`: Renders each asset of a group alone and enlarged. Groups:
+  `icon`, `ui`, `card`, `relic`, `enemy`, `enemyfx`, `boss`, `bossrage`, `miniboss`, `soldier`,
+  `shot`, `turret`, `gate`, `loot`, `kid`, `zone`.
 
 ## Project layout
 
