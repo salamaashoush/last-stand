@@ -1,5 +1,6 @@
 #include "core/gfx.hpp"
 #include "core/game.hpp"
+#include "core/ui_kit.hpp"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -387,7 +388,7 @@ bool button(Game& game, Rectangle r, std::string_view label, Color color, bool e
         text(game.gfx, label, {body.x + body.width * 0.5f, body.y + body.height * 0.5f}, font_size,
              enabled ? WHITE : Color{200, 200, 200, 255});
     }
-    if (key != 0 && !game.touch_ui) {
+    if (key != 0 && ui::show_keys(game)) {
         const char* kn = key_name(key);
         float bw = std::max(22.0f, text_width(game.gfx, kn, 14) + 12.0f);
         float bx = std::max(body.x + body.width * 0.5f, body.x + body.width - bw * 0.5f + 3.0f);

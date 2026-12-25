@@ -15,24 +15,17 @@ class MenuState : public IGameState {
     void open_oaths() { oaths_open_ = true; }
 
   private:
-    struct Walker {
-        Vec2 pos;
-        int type;
-        float anim;
-        float hp;
-    };
-    struct Tracer {
-        Vec2 pos;
-        float life;
-    };
-    std::vector<Walker> walkers_;
-    std::vector<Tracer> tracers_;
-    float spawn_timer_{};
-    float fire_timer_{};
     int selected_stage_{1};
+    float scroll_{};
+    float scroll_target_{};
+    float last_drag_y_{};
+    float drag_travel_{};
+    bool dragging_{false};
     bool daily_open_{false};
     bool oaths_open_{false};
+    bool settings_open_{false};
     int daily_amount_{0};
+    int oath_shown_{0};
 };
 
 class PlayingState : public IGameState {
@@ -69,6 +62,10 @@ class ArmoryState : public IGameState {
     void set_tab(int tab) { tab_ = tab; }
 
   private:
+    void render_tree(Game& game);
+    void render_squad(Game& game);
+    void render_heroes(Game& game);
+
     int tab_{0};
     int focus_{0};
 };
@@ -84,6 +81,7 @@ class MissionsState : public IGameState {
 
   private:
     int tab_{0};
+    int focus_{0};
 };
 
 } // namespace ls

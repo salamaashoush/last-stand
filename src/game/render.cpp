@@ -1,5 +1,6 @@
 #include "game/render.hpp"
 #include "core/game.hpp"
+#include "core/ui_kit.hpp"
 #include "game/ability_art.hpp"
 #include "game/boss_art.hpp"
 #include "game/formation.hpp"
@@ -1304,18 +1305,18 @@ void draw_gate(Game& game, const Gate& gate) {
         op = '-';
     std::string num = stat ? std::format("{}%", magnitude) : std::format("{}", magnitude);
     if (stat) {
-        const char* hdr = gate.state.kind == GateKind::Rate    ? "FIRE RATE"
-                          : gate.state.kind == GateKind::Power ? "DAMAGE"
-                          : gate.state.kind == GateKind::Crit  ? "CRIT CHANCE"
-                                                               : "TURRET DMG";
-        text(g, hdr, {gate.x, r.y + 13}, 14, Color{255, 255, 255, 245}, Align::Center, true);
+        Icon mark = gate.state.kind == GateKind::Rate    ? Icon::Fast
+                    : gate.state.kind == GateKind::Power ? Icon::Bullet
+                    : gate.state.kind == GateKind::Crit  ? Icon::Target
+                                                         : Icon::Turret;
+        ui::icon(g, mark, {gate.x - 58.0f, gate.y}, 21.0f, WHITE, game.time);
     }
-    float size = (stat ? 31.0f : 44.0f) * s;
-    float num_y = stat ? gate.y + 11.0f : gate.y + 1.0f;
+    float size = (stat ? 36.0f : 44.0f) * s;
+    float num_y = gate.y + 1.0f;
     float tw = text_width(g, num, size);
     float gap = size * 0.72f;
     float total = tw + gap + size * 0.38f;
-    Vec2 op_at{gate.x - total * 0.5f + size * 0.38f, num_y};
+    Vec2 op_at{gate.x + (stat ? 26.0f : 0.0f) - total * 0.5f + size * 0.38f, num_y};
     draw_op(op_at, op, size, WHITE);
     text(g, num, {op_at.x + gap + tw * 0.5f, num_y + 1.0f}, size, WHITE);
     if (mul) {
@@ -1477,7 +1478,9 @@ void draw_loot(Game& game, const Loot& f) {
     EndScissorMode();
     if (f.hit_flash > 0.0f) DrawRectangleRounded(r, 0.22f, 6, Color{255, 255, 255, 80});
     bar({r.x + 4, r.y + r.height + 6, r.width - 8, 8}, ratio, brighten(accent, 0.2f), Color{0, 0, 0, 150});
-    text_fit(g, loot_label(f), {c.x, r.y - 14}, 20, 170, brighten(accent, 0.5f));
+    if (f.kind == LootKind::Soldiers || f.kind == LootKind::Coins || f.kind == LootKind::Gems) {
+        text(g, std::format("+{}", f.amount), {c.x, r.y - 15}, 25, brighten(accent, 0.5f));
+    }
 }
 
 void draw_particles(Game& game, const Run& run, bool additive) {

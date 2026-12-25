@@ -81,6 +81,7 @@ struct Game {
     std::string music_name;
     float time{};
     float sim_speed{1.0f};
+    int screen_tab{0}; // which page of a tabbed screen the next state opens on
     float saved_music_vol{0.5f};
     float saved_sfx_vol{0.8f};
     bool running{true};

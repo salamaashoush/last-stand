@@ -308,8 +308,8 @@ int run_probe() {
             start_run(game);
             auto& run = *game.run;
             static const uint64_t seed =
-        std::getenv("LS_SEED") ? std::strtoull(std::getenv("LS_SEED"), nullptr, 10) : 424242;
-    run.rng = Rng{seed};
+                std::getenv("LS_SEED") ? std::strtoull(std::getenv("LS_SEED"), nullptr, 10) : 424242;
+            run.rng = Rng{seed};
             run.phase = WavePhase::Fighting;
             run.wave = 3;
             run.soldiers = 20;

@@ -588,7 +588,7 @@ void prepare_stage_sheet(Game& game, int stage) {
 }
 
 int gallery_page_count() {
-    return 27 + MAX_STAGE + 4;
+    return 27 + MAX_STAGE + 7;
 }
 
 // Everything that renders into an offscreen target (ground textures, decals) happens here,
@@ -630,6 +630,49 @@ void gallery_prepare(Game& game, int page) {
         auto& boss = run.enemies.back();
         boss.telegraph_kind = 8;
         boss.telegraph_t = 0.6f;
+        return;
+    }
+    if (page == 51) {
+        game.meta.hero_casts = {44, 200, 6};
+        g_armory.enter(game);
+        g_armory.set_tab(2);
+        return;
+    }
+    if (page == 52) {
+        prepare_stage_sheet(game, 4);
+        auto& run = *game.run;
+        for (auto id : {CardId::Skyfall, CardId::Skyfall, CardId::Skyfall, CardId::SawDrone, CardId::FrostOrb,
+                        CardId::WolfPack, CardId::GravityWell, CardId::Minefield, CardId::Piercing, CardId::RapidFire})
+            apply_card(run.stats, id);
+        for (int i = 0; i < 9; ++i)
+            run.abil.mines.push_back(
+                {{70.0f + static_cast<float>(i) * 72.0f, 800.0f + static_cast<float>(i % 3) * 40.0f},
+                 0.0f,
+                 static_cast<float>(i)});
+        run.abil.orbs.push_back({{200, 560}, 3.0f, 0.0f, 1.0f});
+        run.abil.wells.push_back({{520, 520}, 1.2f, 0.0f, 170.0f});
+        for (int i = 0; i < 3; ++i)
+            run.abil.wolves.push_back({{180.0f + static_cast<float>(i) * 90.0f, 700.0f - static_cast<float>(i) * 40.0f},
+                                       {120, -300},
+                                       4.0f,
+                                       0.0f,
+                                       static_cast<float>(i),
+                                       i == 1});
+        run.abil.rocks.push_back({{420, 640}, 0.45f, 90.0f, 0.0f});
+        run.tally.breaks = 1;
+        return;
+    }
+    if (page == 53) {
+        prepare_stage_sheet(game, 11);
+        auto& run = *game.run;
+        for (auto id : {CardId::Skyfall, CardId::Skyfall, CardId::Skyfall, CardId::HeavyRounds, CardId::SawDrone,
+                        CardId::Critical})
+            apply_card(run.stats, id);
+        run.offer = {CardId::Armageddon, CardId::WolfPack, CardId::Plunder};
+        run.picking = true;
+        run.level = 7;
+        run.pick_anim = 2.0f;
+        run.coins = 640;
         return;
     }
     if (page >= 27) {
@@ -799,6 +842,10 @@ void render_gallery(Game& game, int page) {
     }
     if (page == 49) {
         g_missions.render(game);
+        return;
+    }
+    if (page == 51) {
+        g_armory.render(game);
         return;
     }
     if (page >= 27) {
