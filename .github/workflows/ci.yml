@@ -29,7 +29,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-linux
-      - run: just test probe
+      - run: just test
+      - run: just probe
 
   sanitize:
     runs-on: ubuntu-latest
