@@ -1,4 +1,5 @@
 #include "game/autopilot.hpp"
+#include "core/env.hpp"
 #include "core/game.hpp"
 #include "game/sim.hpp"
 #include "game/turrets.hpp"
@@ -13,18 +14,17 @@ bool autopilot_enabled() {
 }
 
 int autopilot_speed() {
-    static const int speed = std::getenv("LS_SPEED") ? std::max(1, std::atoi(std::getenv("LS_SPEED"))) : 1;
+    static const int speed = std::max(1, env_number("LS_SPEED", 1));
     return speed;
 }
 
 int autopilot_start_stage() {
-    static const int stage = std::getenv("LS_STAGE") ? std::max(1, std::atoi(std::getenv("LS_STAGE"))) : 1;
+    static const int stage = std::max(1, env_number("LS_STAGE", 1));
     return stage;
 }
 
 int autopilot_start_wave() {
-    static const int wave =
-        autopilot_enabled() && std::getenv("LS_WAVE") ? std::clamp(std::atoi(std::getenv("LS_WAVE")), 1, 10) : 1;
+    static const int wave = autopilot_enabled() ? std::clamp(env_number("LS_WAVE", 1), 1, 10) : 1;
     return wave;
 }
 
@@ -211,14 +211,11 @@ int run_headless(int runs) {
     Game game;
     game.persist = false;
     int stage = autopilot_start_stage();
-    DifficultyMode diff = DifficultyMode::Veteran;
-    if (const char* ds = std::getenv("LS_DIFFICULTY")) {
-        int v = std::clamp(std::atoi(ds), 0, static_cast<int>(DifficultyMode::Count) - 1);
-        diff = static_cast<DifficultyMode>(v);
-    }
-    OathMask oaths = 0;
-    if (const char* os = std::getenv("LS_OATHS")) oaths = static_cast<OathMask>(std::atoi(os));
-    uint64_t seed = std::getenv("LS_SEED") ? std::strtoull(std::getenv("LS_SEED"), nullptr, 10) : 1;
+    auto diff =
+        static_cast<DifficultyMode>(std::clamp(env_number("LS_DIFFICULTY", static_cast<int>(DifficultyMode::Veteran)),
+                                               0, static_cast<int>(DifficultyMode::Count) - 1));
+    auto oaths = env_number<OathMask>("LS_OATHS", 0);
+    auto seed = env_number<uint64_t>("LS_SEED", 1);
     MetaProgress start_meta = game.meta;
     for (int i = 0; i < runs; ++i) {
         if (std::getenv("LS_REPEAT")) game.meta = start_meta;

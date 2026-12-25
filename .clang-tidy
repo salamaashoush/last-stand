@@ -1,34 +1,60 @@
+# Every check left on is a gate: `just tidy` fails on any finding.
+#
+# Switched off, because they argue with how this code is written rather than find faults in it:
+#   designated-initializers, use-auto       data tables and casts read better spelled out
+#   use-std-numbers                         art is drawn with hand-picked numbers
+#   signed-bitwise, enum-size, widening     colours, hashes and small indices, all in range
+#   integer-division, float-loop-counter    deliberate in layout and particle maths
+#   missing-default, unhandled-code-paths   -Wswitch covers enums, and a default would silence it
+#   branch-clone                            tables of cases that happen to agree
+#   return-braced-init-list                 {n, 0.0f} for a vector means two elements, not n of them
+#   use-integer-sign-comparison             loops here cast size() to int throughout
+#   use-std-print                           older Apple system libraries lack it
+#   exception-escape, throwing-static       running out of memory at startup is fatal anyway
 Checks: >
   -*,
   bugprone-*,
   modernize-*,
   performance-*,
   readability-identifier-naming,
+  -bugprone-branch-clone,
   -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-float-loop-counter,
+  -bugprone-integer-division,
+  -bugprone-misplaced-widening-cast,
+  -bugprone-implicit-widening-of-multiplication-result,
   -bugprone-narrowing-conversions,
-  -modernize-use-trailing-return-type,
+  -bugprone-signed-bitwise,
+  -bugprone-switch-missing-default-case,
+  -bugprone-throwing-static-initialization,
+  -bugprone-unhandled-code-paths,
+  -modernize-avoid-c-arrays,
+  -modernize-return-braced-init-list,
+  -modernize-use-auto,
+  -modernize-use-designated-initializers,
+  -modernize-use-integer-sign-comparison,
   -modernize-use-nodiscard,
-  -modernize-avoid-c-arrays
+  -modernize-use-std-numbers,
+  -modernize-use-std-print,
+  -modernize-use-trailing-return-type,
+  -performance-enum-size
 
-WarningsAsErrors: ''
-HeaderFilterRegex: 'src/'
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/src/(core|game|managers|states)/'
 
 CheckOptions:
-  - key: readability-identifier-naming.ClassCase
-    value: CamelCase
-  - key: readability-identifier-naming.StructCase
-    value: CamelCase
-  - key: readability-identifier-naming.EnumCase
-    value: CamelCase
-  - key: readability-identifier-naming.FunctionCase
-    value: lower_case
-  - key: readability-identifier-naming.MethodCase
-    value: lower_case
-  - key: readability-identifier-naming.PrivateMemberSuffix
-    value: '_'
-  - key: readability-identifier-naming.VariableCase
-    value: lower_case
-  - key: readability-identifier-naming.ConstantCase
-    value: UPPER_CASE
-  - key: readability-identifier-naming.EnumConstantCase
-    value: CamelCase
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.EnumConstantCase: CamelCase
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: '_'
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.LocalConstantCase: aNy_CasE
+  readability-identifier-naming.StaticConstantCase: aNy_CasE
+  readability-identifier-naming.ConstexprVariableCase: aNy_CasE
+  # Drawing code names its scaling shorthands with one capital: P(x, y), S(5).
+  readability-identifier-naming.LocalVariableIgnoredRegexp: '^[A-Z]$'

@@ -1176,9 +1176,9 @@ void paint_inferno(const Gfx& g, const Theme& th, Rng& r) {
         for (float cy = 90; cy < H; cy += 27) {
             float cx = x + std::sin(cy * 0.01f) * 16;
             bool face = static_cast<int>(cy / 27) % 2;
-            DrawEllipse(static_cast<int>(cx), static_cast<int>(cy), face ? 13.0f : 7.0f, 19, rgba(20, 14, 18));
+            DrawEllipse(static_cast<int>(cx), static_cast<int>(cy), face ? 13.0f : 7.0f, 19.0f, rgba(20, 14, 18));
             DrawEllipse(static_cast<int>(cx), static_cast<int>(cy), face ? 10.0f : 4.5f, 16, rgba(108, 92, 98));
-            if (face) DrawEllipse(static_cast<int>(cx), static_cast<int>(cy), 5, 9, rgba(80, 22, 14));
+            if (face) DrawEllipse(static_cast<int>(cx), static_cast<int>(cy), 5.0f, 9.0f, rgba(80, 22, 14));
         }
     }
     for (Vec2 p : {Vec2{40, 330}, Vec2{684, 460}, Vec2{36, 720}, Vec2{690, 860}, Vec2{40, 1130}}) {
@@ -2167,6 +2167,7 @@ void paint_singularity(const Gfx& g, const Theme& th, Rng& r) {
             float s = 16 + fi(ringi) * 7.2f;
             std::vector<Vec2> pts;
             int m = r.range(5, 7);
+            pts.reserve(static_cast<size_t>(m));
             for (int j = 0; j < m; ++j) pts.push_back(c + polar(fi(j) * TAU / fi(m) + a, s * r.uniform(0.72f, 1.12f)));
             std::vector<Vec2> under = pts;
             for (auto& p : under) p = p + (HOLE - c).normalized() * -9 + Vec2{0, 9};

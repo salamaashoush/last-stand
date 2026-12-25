@@ -111,7 +111,7 @@ inline Vec2 soldier_offset(int index, int visible, Formation f = Formation::Line
             rem -= std::min(7, 1 + row * 2);
             row++;
         }
-        int in_row = std::min(std::min(7, 1 + row * 2), visible - (index - rem));
+        int in_row = std::min({7, 1 + row * 2, visible - (index - rem)});
         float row_w = static_cast<float>(std::max(0, in_row - 1)) * 23.0f;
         float x = -row_w * 0.5f + static_cast<float>(rem) * 23.0f;
         float y = static_cast<float>(row) * 16.5f - 8.0f + std::abs(x) * 0.08f;

@@ -1,4 +1,5 @@
 #include "game/probe.hpp"
+#include "core/env.hpp"
 #include "core/game.hpp"
 #include "game/sim.hpp"
 #include "game/turrets.hpp"
@@ -170,7 +171,7 @@ Setup give_card(CardId id) {
     };
 }
 
-Setup give_cards(std::vector<CardId> ids) {
+Setup give_cards(const std::vector<CardId>& ids) {
     return [ids](Game& game) {
         for (auto id : ids) give_card(id)(game);
     };
@@ -318,8 +319,7 @@ int run_probe() {
             game.request = {2, false};
             start_run(game);
             auto& run = *game.run;
-            static const uint64_t seed =
-                std::getenv("LS_SEED") ? std::strtoull(std::getenv("LS_SEED"), nullptr, 10) : 424242;
+            static const uint64_t seed = env_number<uint64_t>("LS_SEED", 424242);
             run.rng = Rng{seed};
             run.phase = WavePhase::Fighting;
             run.wave = 3;

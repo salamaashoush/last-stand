@@ -49,7 +49,7 @@ struct CStrBuf {
 
     explicit CStrBuf(std::string_view s) {
         if (s.size() < sizeof(stack)) {
-            std::copy(s.begin(), s.end(), stack);
+            std::ranges::copy(s, stack);
             stack[s.size()] = '\0';
             ptr = stack;
         } else {

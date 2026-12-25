@@ -396,13 +396,13 @@ struct MetaProgress {
             }
         }
         if (rw.new_slot > 0) unlocked.push_back(std::format("SQUAD SLOT {} UNLOCKED!", rw.new_slot));
-        if (rw.endless) unlocked.push_back("ENDLESS MODE UNLOCKED!");
+        if (rw.endless) unlocked.emplace_back("ENDLESS MODE UNLOCKED!");
         if (rw.bonus_gems > 0) {
             gems += rw.bonus_gems;
             unlocked.push_back(std::format("CLEAR BONUS: +{} GEMS", rw.bonus_gems));
         }
         if (stage == MAX_STAGE) {
-            unlocked.push_back("CAMPAIGN CHAMPION!");
+            unlocked.emplace_back("CAMPAIGN CHAMPION!");
         }
         if (rw.free_upgrade) {
             UnitType boosted = UnitType::Count;
@@ -417,7 +417,7 @@ struct MetaProgress {
                 unlocked.push_back(std::format("FREE UPGRADE: {} LV {}", unit_def(boosted).name, unit_level(boosted)));
             } else {
                 gems += 100;
-                unlocked.push_back("MASTERY BONUS: +100 GEMS");
+                unlocked.emplace_back("MASTERY BONUS: +100 GEMS");
             }
         }
         return unlocked;

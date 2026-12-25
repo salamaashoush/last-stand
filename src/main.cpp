@@ -1,3 +1,4 @@
+#include "core/env.hpp"
 #include "core/game.hpp"
 #include "core/sprite_cache.hpp"
 #include "game/autopilot.hpp"
@@ -37,7 +38,7 @@ void draw_toasts(ls::Game& game, float dt) {
 // LS_SHOT_DIR + LS_SHOT_EVERY dump the canvas periodically, for checking visuals without a human.
 void capture_if_requested(ls::Game& game) {
     static const char* dir = std::getenv("LS_SHOT_DIR");
-    static const float every = std::getenv("LS_SHOT_EVERY") ? std::strtof(std::getenv("LS_SHOT_EVERY"), nullptr) : 5.0f;
+    static const float every = std::max(0.1f, ls::env_number("LS_SHOT_EVERY", 5.0f));
     static float next = 1.0f;
     static int index = 0;
     if (!dir || game.time < next) return;
@@ -192,9 +193,9 @@ int main() {
         SetTraceLogLevel(LOG_WARNING);
         return ls::run_probe();
     }
-    if (const char* runs = std::getenv("LS_HEADLESS")) {
+    if (std::getenv("LS_HEADLESS") != nullptr) {
         SetTraceLogLevel(LOG_INFO);
-        return ls::run_headless(std::max(1, std::atoi(runs)));
+        return ls::run_headless(std::max(1, ls::env_number("LS_HEADLESS", 1)));
     }
 #ifdef __EMSCRIPTEN__
     // The browser build renders at CSS-pixel size: raylib's web backend sizes the canvas

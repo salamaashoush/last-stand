@@ -266,7 +266,7 @@ const SpriteCache::Sprite* creature_sprite(const Gfx& g, EnemyType type, float r
     if (u > 1.0f) u = 2.0f - u;
     int frame = frozen ? 0 : std::min(FRAMES - 1, static_cast<int>(u * FRAMES));
     int look = type == EnemyType::Walker ? variant % 6 : 0;
-    int fury = static_cast<int>(rage * 2.0f + 0.5f);
+    int fury = static_cast<int>(std::lround(rage * 2.0f));
     // Wide-winged and tall creatures need more room than their body suggests.
     float half =
         size * (type == EnemyType::Flyer || type == EnemyType::Warlord || type == EnemyType::Berserker ? 2.0f : 1.62f);
@@ -748,7 +748,7 @@ void draw_soldier(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, f
     const SpriteCache::Sprite* s = nullptr;
     constexpr Vec2 MID{1.5f, -6.0f}; // the gun makes a soldier taller than its feet suggest
     if (scale <= 2.0f) {
-        int tier = level >= 8 ? 8 : level >= 5 ? 5 : 1, kick = static_cast<int>(recoil * 3.0f + 0.5f);
+        int tier = level >= 8 ? 8 : level >= 5 ? 5 : 1, kick = static_cast<int>(std::lround(recoil * 3.0f));
         int frame = static_cast<int>(time * 8.0f + p.x * 0.05f) & 3;
         s = sprites().get(sprite_key(2, u, tier, biome + 1, kick, frame), 24.0f * SOLDIER_SCALE,
                           [&g, u, tier, biome, kick, frame, MID](Vec2 at) {
@@ -807,7 +807,7 @@ void draw_wall_weather(const Run& run) {
         BeginBlendMode(BLEND_ADDITIVE);
         for (float x = 30; x < VIRTUAL_W; x += 140.0f) {
             float k = 0.6f + 0.4f * std::sin(t * 2.0f + x);
-            DrawEllipse(static_cast<int>(x), static_cast<int>(WALL_TOP - 12), 36, 8,
+            DrawEllipse(static_cast<int>(x), static_cast<int>(WALL_TOP - 12), 36.0f, 8.0f,
                         Color{255, 90, 30, static_cast<unsigned char>(70 * k)});
         }
         EndBlendMode();
