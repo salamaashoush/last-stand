@@ -4467,6 +4467,7 @@ void start_run(Game& game) {
     apply_theme(run);
     init_stage_zones(run);
     run.start_power = squad_power(run);
+    run.wave = autopilot_start_wave() - 1;
     run.banner = {run.endless ? "ENDLESS" : std::format("STAGE {}", run.stage),
                   run.endless ? "HOW LONG CAN YOU LAST?"
                               : std::format("{}  -  {}", run.theme.name, stage_hazard_def(run.theme.hazard).name),

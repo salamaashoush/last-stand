@@ -22,6 +22,12 @@ int autopilot_start_stage() {
     return stage;
 }
 
+int autopilot_start_wave() {
+    static const int wave =
+        autopilot_enabled() && std::getenv("LS_WAVE") ? std::clamp(std::atoi(std::getenv("LS_WAVE")), 1, 10) : 1;
+    return wave;
+}
+
 void autopilot_update(Game& game, float dt) {
     static float pick_timer = 0.0f;
     auto& run = *game.run;

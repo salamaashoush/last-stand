@@ -11,6 +11,7 @@ bool autopilot_enabled();
 void autopilot_update(Game& game, float dt);
 int autopilot_speed();
 int autopilot_start_stage();
+int autopilot_start_wave();
 void autopilot_spend(Game& game);
 void autopilot_log_wave(const Game& game);
 void autopilot_log_result(const Game& game);
