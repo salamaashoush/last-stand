@@ -8,6 +8,7 @@
 #include <cmath>
 #include <ctime>
 #include <format>
+#include <utility>
 
 namespace ls {
 
@@ -2275,7 +2276,7 @@ void fire_emp_at_turret(Ctx& c, Vec2 origin, float jam_dur, Color col, int max_b
         launch_hostile(run, aimed_shot(HostileKind::Orb, origin, run.squad_x + run.rng.uniform(-75, 75), 2.2f));
         return;
     }
-    std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
+    std::ranges::sort(cands, [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
     for (int k = 0; k < max_bolts && k < static_cast<int>(cands.size()); ++k) {
         int slot = cands[static_cast<size_t>(k)].slot;
         run.emp_bolts.push_back({origin, {TURRET_SLOT_X[slot], TURRET_Y}, slot, 390.0f, jam_dur, col, true});
@@ -3446,8 +3447,7 @@ void update_enemies(Ctx& c, float dt) {
                         targets.push_back({j, role * (0.3f + missing * 2.0f)});
                     }
                 });
-                std::sort(targets.begin(), targets.end(),
-                          [](const HealCand& a, const HealCand& b) { return a.prio > b.prio; });
+                std::ranges::sort(targets, [](const HealCand& a, const HealCand& b) { return a.prio > b.prio; });
                 int healed = 0;
                 for (const auto& tc : targets) {
                     if (healed >= 5) break;
@@ -4377,7 +4377,7 @@ void update_shells(Ctx& c, float dt) {
 
 void update_salama_heads(Ctx& c, float dt) {
     auto& run = c.run;
-    static const char* BOOMS[] = {"BABA BOOM!", "SALAMA SMASH!", "HAHAHA!", "YALLA BABA!"};
+    static constexpr const char* BOOMS[] = {"BABA BOOM!", "SALAMA SMASH!", "HAHAHA!", "YALLA BABA!"};
     for (auto& h : run.salama_heads) {
         h.t += dt;
         h.rot += h.spin * dt;
@@ -4444,8 +4444,8 @@ void update_airstrike(Ctx& c, float dt) {
     // Live wingtip contrails + hot afterburner sparks from all 3 V-formation strike jets!
     if (run.rng.chance(dt * 52.0f)) {
         const Vec2 offsets[3] = {{0.0f, -42.0f}, {-86.0f, -112.0f}, {-86.0f, 28.0f}};
-        for (int j = 0; j < 3; ++j) {
-            Vec2 jp{lead_x + offsets[j].x, run.plane_y + offsets[j].y};
+        for (auto offset : offsets) {
+            Vec2 jp{lead_x + offset.x, run.plane_y + offset.y};
             if (jp.x < -40.0f || jp.x > VIRTUAL_W + 40.0f) continue;
             // Afterburner jet sparks
             spark_streak(run, jp + Vec2{-38.0f, 0.0f}, {-run.rng.uniform(220.0f, 340.0f), run.rng.uniform(-16, 16)},
@@ -5074,7 +5074,7 @@ void finish_run(Game& game, bool won) {
     if (run.endless) meta.record(Lifetime::BestEndlessWave, r.waves_cleared);
     meta.tutorial_done = true;
     if (meta.claimable_missions() > claimable_before) game.toast("NEW MISSION REWARD!", Color{255, 210, 70, 255});
-    game.result = r;
+    game.result = std::move(r);
     game.save();
     game.states.request(GameStateId::Results);
 }
@@ -5176,6 +5176,7 @@ void apply_theme(Run& run) {
 void start_run(Game& game) {
     game.run = std::make_unique<Run>();
     auto& run = *game.run;
+    g_grid.build(run.enemies);
     auto& meta = game.meta;
     run.daily = game.request.daily;
     run.oaths = game.request.oaths;
@@ -6000,6 +6001,8 @@ void update_run(Game& game, float real_dt) {
     std::erase_if(run.enemies, [](const Enemy& e) { return e.dead; });
     run.enemies.insert(run.enemies.end(), run.new_enemies.begin(), run.new_enemies.end());
     run.new_enemies.clear();
+    // Taps and hero powers land before the next update, and look the horde up by index.
+    g_grid.build(run.enemies);
 
     if (alive_phase && run.wall_hp <= 0.0f && run.has_relic(RelicId::PhoenixBanner) && !run.phoenix_used) {
         run.phoenix_used = true;
