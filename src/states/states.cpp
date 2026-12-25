@@ -2,6 +2,7 @@
 #include "core/game.hpp"
 #include "game/autopilot.hpp"
 #include "game/kids.hpp"
+#include "game/relic_art.hpp"
 #include "game/render.hpp"
 #include "game/render_parts.hpp"
 #include "game/sim.hpp"
@@ -79,6 +80,43 @@ void badge(Game& game, Vec2 p, int n) {
     disc(game.gfx, p, 20 * k, Color{120, 20, 20, 255});
     disc(game.gfx, p, 17 * k, Color{240, 60, 50, 255});
     text(game.gfx, std::format("{}", n), p + Vec2{0, 1}, 20, WHITE, Align::Center, false);
+}
+
+void rank_plate(Game& game, Rectangle r, int rank, float ratio) {
+    const auto& g = game.gfx;
+    disc(g, {r.x + 24, r.y + 22}, 25, Color{96, 60, 14, 255});
+    disc(g, {r.x + 24, r.y + 22}, 21, Color{236, 164, 50, 255});
+    text(g, std::format("{}", rank), {r.x + 24, r.y + 23}, 22, WHITE);
+    text(g, rank_title(rank), {r.x + 56, r.y + 12}, 18, GOLD_TINT, Align::Left);
+    bar({r.x + 56, r.y + 27, r.width - 56, 14}, ratio, Color{255, 188, 62, 255}, Color{0, 0, 0, 170});
+}
+
+void draw_chest(const Gfx& g, Vec2 p, float s, float open, float time) {
+    if (open > 0.0f) {
+        for (int k = 0; k < 9; ++k) {
+            float a =
+                -PI * 0.5f + (static_cast<float>(k) - 4.0f) * 0.27f + std::sin(time + static_cast<float>(k)) * 0.05f;
+            line(p + Vec2{0, -s * 0.2f}, p + Vec2{0, -s * 0.2f} + Vec2{std::cos(a), std::sin(a)} * (s * 1.7f * open),
+                 s * 0.18f, with_alpha(Color{255, 220, 110, 255}, 0.16f));
+        }
+        glow(g, p + Vec2{0, -s * 0.25f}, s * 1.5f, with_alpha(Color{255, 210, 90, 255}, 0.7f * open));
+    }
+    float shake = open <= 0.0f ? std::sin(time * 38.0f) * s * 0.03f : 0.0f;
+    p.x += shake;
+    Color wood{150, 90, 48, 255}, gold{250, 198, 80, 255}, ink{46, 26, 18, 255};
+    float lid = open * s * 0.42f;
+    DrawRectangleRounded({p.x - s * 0.7f - 4, p.y - s * 0.62f - lid - 4, s * 1.4f + 8, s * 0.5f + 8}, 0.5f, 6, ink);
+    DrawRectangleRounded({p.x - s * 0.7f, p.y - s * 0.62f - lid, s * 1.4f, s * 0.5f}, 0.5f, 6, brighten(wood, 0.12f));
+    DrawRectangleRounded({p.x - s * 0.7f - 4, p.y - s * 0.16f - 4, s * 1.4f + 8, s * 0.7f + 8}, 0.14f, 6, ink);
+    if (open > 0.0f)
+        DrawRectangleRec({p.x - s * 0.62f, p.y - s * 0.22f, s * 1.24f, s * 0.14f}, Color{255, 236, 150, 255});
+    DrawRectangleRounded({p.x - s * 0.7f, p.y - s * 0.12f, s * 1.4f, s * 0.66f}, 0.14f, 6, wood);
+    for (float x : {-0.54f, 0.4f}) {
+        DrawRectangleRec({p.x + x * s, p.y - s * 0.12f, s * 0.14f, s * 0.66f}, gold);
+        DrawRectangleRec({p.x + x * s, p.y - s * 0.62f - lid, s * 0.14f, s * 0.5f}, gold);
+    }
+    DrawRectangleRounded({p.x - s * 0.13f, p.y - s * 0.16f, s * 0.26f, s * 0.3f}, 0.3f, 4, gold);
+    disc(g, p + Vec2{0, 0}, s * 0.06f, ink);
 }
 
 bool back_button(Game& game) {
@@ -405,6 +443,13 @@ void MenuState::update(Game& game, float dt) {
 void MenuState::render(Game& game) {
     const auto& g = game.gfx;
     auto& meta = game.meta;
+    // A modal owns the pointer: everything under it draws without seeing the tap.
+    bool modal = oaths_open_ && !daily_open_;
+    Input real_input = game.input;
+    if (modal) {
+        game.input.pos = {-1000.0f, -1000.0f};
+        game.input.pressed = game.input.released = game.input.down = false;
+    }
     const Theme& theme = make_theme_cached(selected_stage_);
     const BossGenome& boss = make_boss_cached(selected_stage_);
     const auto& hz = stage_hazard_def(theme.hazard);
@@ -434,6 +479,8 @@ void MenuState::render(Game& game) {
     gems_badge(game);
     star({44, 48}, 20, GOLD_TINT);
     text(g, std::format("{}", meta.total_stars()), {72, 50}, 30, GOLD_TINT, Align::Left);
+    rank_plate(game, {24, 78, 196, 44}, meta.rank,
+               static_cast<float>(meta.rank_xp) / static_cast<float>(rank_xp_needed(meta.rank)));
 
     // Clean Stage Selection Panel: single outer frame, 3 visual symbol medallions + hover/tap tooltips!
     Rectangle sp{58, 410, 604, 236};
@@ -538,7 +585,7 @@ void MenuState::render(Game& game) {
     } else {
         stars_row({VIRTUAL_W * 0.5f, 612}, meta.stars[static_cast<size_t>(selected_stage_)], 18, 52);
     }
-    int k = daily_open_ ? 0 : 1;
+    int k = daily_open_ || oaths_open_ ? 0 : 1;
     if (selected_stage_ > 1 && button(game, {74, 482, 72, 98}, "<", Color{70, 80, 120, 255}, true, 44, k * KEY_LEFT)) {
         selected_stage_--;
     }
@@ -567,35 +614,57 @@ void MenuState::render(Game& game) {
     float pulse = 1.0f + 0.03f * std::sin(game.time * 5.0f);
     Rectangle play{VIRTUAL_W * 0.5f - 200 * pulse, 724, 400 * pulse, 102 * pulse};
     if (button(game, play, "PLAY", Color{60, 180, 80, 255}, !locked, 56, k * KEY_ENTER)) {
-        game.request = {selected_stage_, false, meta.difficulty};
+        game.request = {selected_stage_, false, meta.difficulty, meta.oaths_unlocked() ? meta.sworn : 0u};
         game.states.request(GameStateId::Playing);
     }
 
+    int busy = daily_open_ || oaths_open_ ? 0 : 1;
     if (meta.endless_unlocked()) {
-        if (button(game, {160, 852, 400, 74}, "ENDLESS", Color{140, 70, 200, 255}, true, 34, k * KEY_E)) {
-            game.request = {1, true, meta.difficulty};
+        long long best = meta.stat(Lifetime::BestEndlessWave);
+        if (button(game, {58, 844, 296, 68}, best > 0 ? std::format("ENDLESS  W{}", best) : "ENDLESS",
+                   Color{140, 70, 200, 255}, true, 27, busy * KEY_E)) {
+            game.request = {1, true, meta.difficulty, meta.oaths_unlocked() ? meta.sworn : 0u};
             game.states.request(GameStateId::Playing);
         }
-        if (meta.stat(Lifetime::BestEndlessWave) > 0) {
-            text(g, std::format("BEST: WAVE {}", meta.stat(Lifetime::BestEndlessWave)), {VIRTUAL_W * 0.5f, 946}, 20,
-                 Color{200, 180, 240, 255});
+        auto dc = daily_challenge(today_index(), meta.unlocked_stage);
+        bool fresh = meta.challenge_available(today_index());
+        Rectangle dr{366, 844, 296, 68};
+        if (button(game, dr, fresh ? std::format("DAILY  +{}", daily_challenge_reward(dc.stage)) : "DAILY  DONE",
+                   fresh ? Color{226, 74, 84, 255} : Color{82, 86, 108, 255}, true, 27, busy * KEY_D)) {
+            game.request = {dc.stage, false, DifficultyMode::Veteran, dc.oaths, true, dc.seed};
+            game.states.request(GameStateId::Playing);
+        }
+        if (busy && pointer_in(game, dr)) {
+            std::string body = std::format("Stage {} - same dice for everyone today", dc.stage);
+            for (const auto& o : OATH_DEFS) {
+                if (has_oath(dc.oaths, o.id)) body += std::format("\n{}: {}", o.name, o.desc);
+            }
+            queue_tooltip({dr.x + dr.width * 0.5f, dr.y}, "DAILY BATTLE", body, Color{255, 120, 120, 255});
         }
     } else {
-        Rectangle r{160, 852, 400, 74};
+        Rectangle r{58, 844, 604, 68};
         DrawRectangleRounded(r, 0.35f, 8, Color{40, 40, 52, 220});
-        text(g, "ENDLESS", {VIRTUAL_W * 0.5f, 876}, 30, Color{140, 140, 150, 255});
-        text(g, "CLEAR STAGE 3 TO UNLOCK", {VIRTUAL_W * 0.5f, 908}, 16, Color{140, 140, 150, 255}, Align::Center,
-             false);
+        text(g, "CLEAR STAGE 3: ENDLESS + DAILY BATTLES", {VIRTUAL_W * 0.5f, 878}, 20, Color{150, 150, 164, 255},
+             Align::Center, false);
+    }
+    if (meta.oaths_unlocked()) {
+        int n = oath_count(meta.sworn);
+        if (button(game, {58, 926, 604, 56},
+                   n > 0 ? std::format("OATHS SWORN: {}   +{}% REWARDS", n, oath_bonus_percent(meta.sworn))
+                         : "SWEAR OATHS FOR BIGGER REWARDS",
+                   n > 0 ? Color{176, 52, 62, 255} : Color{64, 60, 92, 255}, true, 21, busy * KEY_O)) {
+            oaths_open_ = true;
+        }
     }
 
-    if (button(game, {50, 980, 300, 96}, "ARMORY", Color{200, 120, 40, 255}, true, 36, k * KEY_A)) {
+    if (button(game, {58, 1002, 296, 92}, "ARMORY", Color{200, 120, 40, 255}, true, 34, k * KEY_A)) {
         game.states.request(GameStateId::Armory);
     }
-    badge(game, {62, 986}, affordable_upgrades(meta));
-    if (button(game, {370, 980, 300, 96}, "MISSIONS", Color{50, 130, 200, 255}, true, 36, k * KEY_M)) {
+    badge(game, {70, 1008}, affordable_upgrades(meta));
+    if (button(game, {366, 1002, 296, 92}, "MISSIONS", Color{50, 130, 200, 255}, true, 34, k * KEY_M)) {
         game.states.request(GameStateId::Missions);
     }
-    badge(game, {382, 986}, meta.claimable_missions());
+    badge(game, {378, 1008}, meta.claimable_missions());
 
     auto toggle = [&](Rectangle br, const char* label, float& v, float on) {
         bool is_on = v > 0.0f;
@@ -606,8 +675,46 @@ void MenuState::render(Game& game) {
             game.save();
         }
     };
-    toggle({170, 1150, 180, 56}, "MUSIC", meta.music_volume, 0.5f);
-    toggle({370, 1150, 180, 56}, "SFX", meta.sfx_volume, 0.8f);
+    toggle({170, 1140, 180, 56}, "MUSIC", meta.music_volume, 0.5f);
+    toggle({370, 1140, 180, 56}, "SFX", meta.sfx_volume, 0.8f);
+
+    if (modal) {
+        game.input = real_input;
+        flush_key_badges(g);
+        DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, Color{0, 0, 0, 205});
+        Rectangle r{44, 150, 632, 1000};
+        panel(r, Color{30, 18, 26, 250}, Color{216, 74, 74, 255}, 0.05f, 5);
+        text(g, "OATHS", {VIRTUAL_W * 0.5f, 204}, 58, Color{255, 110, 96, 255});
+        text(g, "MAKE IT HARDER. TAKE HOME MORE.", {VIRTUAL_W * 0.5f, 252}, 19, Color{226, 210, 214, 255},
+             Align::Center, false);
+        for (int i = 0; i < OATH_COUNT; ++i) {
+            const auto& o = OATH_DEFS[static_cast<size_t>(i)];
+            bool on = has_oath(meta.sworn, o.id);
+            Rectangle q{70, 284 + static_cast<float>(i) * 86.0f, 580, 76};
+            DrawRectangleRounded(q, 0.24f, 6, on ? Color{128, 34, 42, 255} : Color{46, 34, 44, 255});
+            if (on || pointer_in(game, q))
+                DrawRectangleRoundedLinesEx(q, 0.24f, 6, 3, on ? GOLD_TINT : Color{150, 110, 120, 255});
+            disc(g, {q.x + 38, q.y + 38}, 17, on ? GOLD_TINT : Color{24, 18, 26, 255});
+            if (on) star({q.x + 38, q.y + 39}, 11, Color{128, 34, 42, 255});
+            text(g, o.name, {q.x + 72, q.y + 26}, 23, WHITE, Align::Left);
+            text(g, o.desc, {q.x + 72, q.y + 53}, 17, Color{230, 208, 212, 255}, Align::Left, false);
+            text(g, std::format("+{}%", o.bonus), {q.x + q.width - 22, q.y + 38}, 27,
+                 on ? GOLD_TINT : Color{196, 170, 120, 255}, Align::Right);
+            if (hit(game, q)) {
+                meta.sworn = toggle_oath(meta.sworn, o.id);
+                game.sound.play(on ? Sfx::Click : Sfx::CardPick, 0.8f, on ? 0.8f : 1.1f);
+                game.save();
+            }
+        }
+        text(g, std::format("+{}% GEMS & RANK XP", oath_bonus_percent(meta.sworn)), {VIRTUAL_W * 0.5f, 1004}, 30,
+             GOLD_TINT);
+        if (button(game, {VIRTUAL_W * 0.5f - 150, 1044, 300, 72}, "DONE", Color{60, 180, 80, 255}, true, 34,
+                   KEY_ENTER) ||
+            IsKeyPressed(KEY_ESCAPE)) {
+            oaths_open_ = false;
+        }
+        game.input.consumed = true;
+    }
 
     if (daily_open_) {
         flush_key_badges(g);
@@ -668,8 +775,9 @@ void PlayingState::update(Game& game, float dt) {
         if (IsKeyPressed(KEY_ONE)) pick_card(game, 0);
         if (IsKeyPressed(KEY_TWO)) pick_card(game, 1);
         if (IsKeyPressed(KEY_THREE)) pick_card(game, 2);
-        if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) run.pick_focus = (run.pick_focus + 2) % 3;
-        if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) run.pick_focus = (run.pick_focus + 1) % 3;
+        if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A))
+            run.pick_focus = (run.pick_focus + run.pick_count() - 1) % run.pick_count();
+        if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) run.pick_focus = (run.pick_focus + 1) % run.pick_count();
     } else {
         float dir = 0.0f;
         if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) dir -= 1.0f;
@@ -723,6 +831,8 @@ void ResultsState::enter(Game& game) {
     autopilot_log_result(game);
     t_ = 0.0f;
     gems_shown_ = 0.0f;
+    last_rank_ = 0;
+    chest_opened_ = false;
     game.play_music("menu");
 }
 
@@ -778,44 +888,104 @@ void ResultsState::render(Game& game) {
         draw_kid(g, Kid::Ali, {466, 392}, 1.12f, KidPose::Peace, game.time + 0.4f);
     }
 
-    Rectangle pr{70, 398, 580, 336};
-    panel(pr, PANEL_FILL, PANEL_EDGE, 0.08f);
+    Rectangle pr{50, 398, 620, 206};
+    panel(pr, PANEL_FILL, PANEL_EDGE, 0.1f);
     const auto& t = r.tally;
+    auto big = [](double v) {
+        return v >= 1e9   ? std::format("{:.1f}B", v / 1e9)
+               : v >= 1e6 ? std::format("{:.1f}M", v / 1e6)
+                          : std::format("{:.0f}", v);
+    };
     std::pair<const char*, std::string> rows[] = {
-        {"ZOMBIES KILLED", std::format("{}", t.kills)},
-        {"BIGGEST ARMY", std::format("{}", t.max_soldiers)},
+        {"KILLS", std::format("{}", t.kills)},
         {"BEST COMBO", std::format("x{}", t.max_combo)},
-        {"GATES TAKEN", std::format("{}", t.gates_taken)},
-        {"BOSSES SLAIN", std::format("{}", t.bosses)},
-        {"DAMAGE DEALT",
-         t.damage_dealt >= 1e6 ? std::format("{:.1f}M", t.damage_dealt / 1e6) : std::format("{:.0f}", t.damage_dealt)},
+        {"BIGGEST ARMY", std::format("{}", t.max_soldiers)},
+        {"BOSSES BROKEN", std::format("{}", t.breaks)},
+        {"DAMAGE", big(t.damage_dealt)},
+        {"STRIKES DODGED", std::format("{}", t.dodges)},
     };
     for (size_t i = 0; i < std::size(rows); ++i) {
         float appear = std::clamp((t_ - 0.2f - static_cast<float>(i) * 0.08f) * 5.0f, 0.0f, 1.0f);
-        float ry = 434 + static_cast<float>(i) * 40.0f;
-        text(g, rows[i].first, {110, ry}, 22, with_alpha(Color{190, 195, 220, 255}, appear), Align::Left, false);
-        text(g, rows[i].second, {610, ry}, 26, with_alpha(WHITE, appear), Align::Right);
+        float cx = i % 2 ? 370.0f : 74.0f;
+        float ry = 430 + static_cast<float>(i / 2) * 38.0f;
+        text(g, rows[i].first, {cx, ry}, 18, with_alpha(Color{190, 195, 220, 255}, appear), Align::Left, false);
+        text(g, rows[i].second, {cx + 272, ry}, 23, with_alpha(WHITE, appear), Align::Right);
     }
-    DrawLineEx({100, 672}, {620, 672}, 2, PANEL_EDGE);
-    gem_icon({140, 704}, 17);
-    text(g, "GEMS EARNED", {170, 704}, 25, GEM, Align::Left);
-    text(g, std::format("+{}", static_cast<int>(gems_shown_)), {610, 704}, 34, GEM, Align::Right);
+    DrawLineEx({80, 542}, {640, 542}, 2, PANEL_EDGE);
+    gem_icon({94, 573}, 17);
+    int oath_pct = oath_bonus_percent(r.oaths);
+    text(g, oath_pct > 0 ? std::format("GEMS  (OATHS +{}%)", oath_pct) : "GEMS EARNED", {124, 573}, 23, GEM,
+         Align::Left);
+    text(g, std::format("+{}", static_cast<int>(gems_shown_)), {642, 573}, 34, GEM, Align::Right);
 
-    float y = 766;
-    if (!r.unlocks.empty()) {
-        // Big celebratory New Weapons & Unlocks reward card!
-        float uh = 46.0f + static_cast<float>(r.unlocks.size()) * 30.0f;
-        Rectangle ur{70, 748, 580, uh};
-        panel(ur, Color{34, 48, 28, 244}, GOLD_TINT, 0.14f, 3.5f);
-        text(g, "NEW WEAPONS & UNLOCKS!", {VIRTUAL_W * 0.5f, ur.y + 23}, 23, GOLD_TINT);
-        for (size_t i = 0; i < r.unlocks.size(); ++i) {
-            float uy = ur.y + 52.0f + static_cast<float>(i) * 30.0f;
-            star({112, uy}, 8, GOLD_TINT);
-            text_fit(g, r.unlocks[i], {VIRTUAL_W * 0.5f, uy}, 20, ur.width - 76, Color{165, 255, 175, 255});
-            star({608, uy}, 8, GOLD_TINT);
+    // Rank bar refills level by level, so a defeat still ends on visible progress.
+    {
+        float k = std::clamp((t_ - 0.9f) / 1.5f, 0.0f, 1.0f);
+        int rank = r.rank_before;
+        float xp = static_cast<float>(r.rank_xp_before) + static_cast<float>(r.rank_xp) * k * (2.0f - k);
+        while (rank < MAX_RANK && xp >= static_cast<float>(rank_xp_needed(rank)))
+            xp -= static_cast<float>(rank_xp_needed(rank++));
+        Rectangle rp{50, 618, 620, 62};
+        panel(rp, PANEL_FILL, rank > r.rank_before ? GOLD_TINT : PANEL_EDGE, 0.3f, 3);
+        rank_plate(game, {rp.x + 14, rp.y + 9, 410, 44}, rank, xp / static_cast<float>(rank_xp_needed(rank)));
+        text(g, std::format("+{} XP", r.rank_xp), {rp.x + rp.width - 20, rp.y + 32}, 24, GOLD_TINT, Align::Right);
+        if (rank > last_rank_) {
+            if (last_rank_ > 0) game.sound.play(Sfx::LevelUp, 0.9f);
+            last_rank_ = rank;
         }
-        y = ur.y + uh + 28.0f;
     }
+    float y = 694;
+    if (!r.chest.empty()) {
+        float open = std::clamp((t_ - 2.1f) * 3.0f, 0.0f, 1.0f);
+        Rectangle cr{50, y, 620, 96};
+        panel(cr, Color{48, 34, 24, 244}, Color{220, 160, 70, 255}, 0.2f, 3);
+        draw_chest(g, {120, y + 54}, 44, open, game.time);
+        if (open <= 0.0f) {
+            text(g, "VICTORY CHEST", {400, y + 48}, 28, GOLD_TINT);
+        } else {
+            float cw = 430.0f / static_cast<float>(r.chest.size());
+            for (size_t i = 0; i < r.chest.size(); ++i) {
+                float a = std::clamp((t_ - 2.3f - static_cast<float>(i) * 0.25f) * 4.0f, 0.0f, 1.0f);
+                if (a <= 0.0f) continue;
+                const auto& pz = r.chest[i];
+                float cx = 214 + cw * (static_cast<float>(i) + 0.5f);
+                Color col = pz.jackpot ? GOLD_TINT : pz.unit != UnitType::Count ? Color{150, 255, 170, 255} : GEM;
+                glow(g, {cx, y + 36}, 50 * a, with_alpha(col, 0.35f));
+                if (pz.unit != UnitType::Count)
+                    draw_soldier(g, {cx, y + 44}, 0, pz.unit, 1.5f * a, game.time);
+                else
+                    gem_icon({cx, y + 36}, (pz.jackpot ? 24.0f : 17.0f) * a);
+                text_fit(g, pz.jackpot ? std::format("JACKPOT! {}", pz.gems) : pz.label, {cx, y + 78}, 18, cw - 10,
+                         with_alpha(col, a));
+            }
+        }
+        if (open > 0.0f && !chest_opened_) {
+            chest_opened_ = true;
+            game.sound.play(Sfx::Victory, 0.6f, 1.4f);
+        }
+        y += 108;
+    }
+    std::vector<std::string> news = r.unlocks;
+    if (r.new_oath_record) news.push_back(std::format("STAGE {} OATH RECORD: {}", r.stage, oath_count(r.oaths)));
+    for (int rk : r.rank_ups) {
+        const RelicDef* rel = rank_relic(rk);
+        news.push_back(rel ? std::format("RANK {}: +{} GEMS, RELIC {}", rk, rank_reward_gems(rk), rel->name)
+                           : std::format("RANK {}: +{} GEMS", rk, rank_reward_gems(rk)));
+    }
+    if (news.size() > 5) news.resize(5);
+    if (!news.empty()) {
+        float uh = 18.0f + static_cast<float>(news.size()) * 29.0f;
+        Rectangle ur{50, y, 620, uh};
+        panel(ur, Color{34, 48, 28, 244}, GOLD_TINT, 0.14f, 3.0f);
+        for (size_t i = 0; i < news.size(); ++i) {
+            float uy = ur.y + 23.0f + static_cast<float>(i) * 29.0f;
+            star({78, uy}, 8, GOLD_TINT);
+            text_fit(g, news[i], {VIRTUAL_W * 0.5f, uy}, 19, ur.width - 80, Color{165, 255, 175, 255});
+            star({642, uy}, 8, GOLD_TINT);
+        }
+        y += uh + 12.0f;
+    }
+    y += 18.0f;
     if (r.endless && r.waves_cleared > 0 && r.waves_cleared >= game.meta.stat(Lifetime::BestEndlessWave)) {
         float k = 1.0f + 0.05f * std::sin(game.time * 6.0f);
         text(g, std::format("NEW ENDLESS RECORD: WAVE {}!", r.waves_cleared), {VIRTUAL_W * 0.5f, y}, 28 * k, GOLD_TINT);
@@ -833,10 +1003,16 @@ void ResultsState::render(Game& game) {
     }
 
     if (t_ < 0.6f) return;
-    bool can_next = r.won && !r.endless && r.stage < MAX_STAGE;
+    bool can_next = r.won && !r.endless && !r.daily && r.stage < MAX_STAGE;
     const char* main_label = can_next ? "NEXT STAGE" : "TRY AGAIN";
     if (button(game, {110, y + 10, 500, 100}, main_label, Color{60, 180, 80, 255}, true, 44, KEY_ENTER)) {
-        game.request = {can_next ? r.stage + 1 : r.stage, r.endless, r.difficulty};
+        bool again = r.daily && !r.won;
+        RunRequest next{can_next ? r.stage + 1 : r.stage, r.endless, r.difficulty, r.daily && !again ? 0u : r.oaths};
+        if (again) {
+            next.daily = true;
+            next.seed = game.request.seed;
+        }
+        game.request = next;
         game.states.request(GameStateId::Playing);
     }
     if (button(game, {110, y + 130, 240, 80}, "ARMORY", Color{200, 120, 40, 255}, true, 30, KEY_A)) {
@@ -1171,7 +1347,48 @@ void MissionsState::render(Game& game) {
     screen_backdrop(game, make_theme_cached(game.meta.unlocked_stage));
     if (back_button(game)) game.states.request(GameStateId::Menu);
     gems_badge(game);
-    text(g, "MISSIONS", {VIRTUAL_W * 0.5f, 140}, 64, Color{120, 200, 255, 255});
+    for (int i = 0; i < 2; ++i) {
+        Rectangle tr{60.0f + static_cast<float>(i) * 310.0f, 116, 290, 60};
+        if (button(game, tr, i == 0 ? "MISSIONS" : "RELICS",
+                   tab_ == i ? Color{50, 130, 200, 255} : Color{60, 64, 90, 255}, true, 28)) {
+            tab_ = i;
+        }
+    }
+    if (IsKeyPressed(KEY_TAB)) tab_ ^= 1;
+    if (tab_ == 1) {
+        int found = 0;
+        for (const auto& d : RELIC_DEFS) found += meta.relic_found(d.id) ? 1 : 0;
+        text(g, std::format("{} / {} DISCOVERED  -  RANK UP TO FIND MORE", found, RELIC_COUNT), {VIRTUAL_W * 0.5f, 208},
+             20, GOLD_TINT);
+        for (int i = 0; i < RELIC_COUNT; ++i) {
+            const auto& d = RELIC_DEFS[static_cast<size_t>(i)];
+            Rectangle c{30.0f + static_cast<float>(i % 4) * 167.0f, 238.0f + static_cast<float>(i / 4) * 254.0f, 159,
+                        244};
+            bool seen = meta.relic_found(d.id);
+            bool open = meta.rank >= d.unlock_rank;
+            panel(c, seen ? mix(PANEL_FILL, d.color, 0.16f) : PANEL_FILL, seen ? d.color : PANEL_EDGE, 0.12f, 3);
+            draw_relic(g, d.id, {c.x + c.width * 0.5f, c.y + 72}, 46, game.time, seen);
+            text_fit(g,
+                     seen   ? d.name
+                     : open ? "UNSEEN"
+                            : "LOCKED",
+                     {c.x + c.width * 0.5f, c.y + 146}, 18, c.width - 14, seen ? WHITE : Color{150, 154, 176, 255});
+            std::string_view body = d.desc;
+            auto nl = body.find('\n');
+            if (seen) {
+                text_fit(g, body.substr(0, nl), {c.x + c.width * 0.5f, c.y + 180}, 15, c.width - 14,
+                         Color{214, 218, 236, 255}, false);
+                if (nl != std::string_view::npos) {
+                    text_fit(g, body.substr(nl + 1), {c.x + c.width * 0.5f, c.y + 202}, 15, c.width - 14,
+                             Color{214, 218, 236, 255}, false);
+                }
+            } else {
+                text_fit(g, open ? "Find it in battle" : std::format("Reach rank {}", d.unlock_rank),
+                         {c.x + c.width * 0.5f, c.y + 184}, 15, c.width - 14, Color{170, 174, 196, 255}, false);
+            }
+        }
+        return;
+    }
     bool first_claim_used = false;
     for (int i = 0; i < MISSION_COUNT; ++i) {
         const auto& m = MISSION_DEFS[static_cast<size_t>(i)];

@@ -13,7 +13,8 @@ void sprite(const Texture2D& t, Vec2 p, float w, float h, float rot_deg, Color c
 void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, float flash, bool slowed, bool elite,
                   float time, float shield_ratio = 0.0f, float shield_flash = 0.0f, bool armored = false,
                   Color tint = WHITE, float tint_amount = 0.0f, int biome = -1, float hurt = 0.0f, bool frozen = false,
-                  bool burrowed = false, bool corroded = false, bool buffed = false, float rage_k = 0.0f);
+                  bool burrowed = false, bool corroded = false, bool buffed = false, float rage_k = 0.0f,
+                  int variant = 0);
 void draw_dress(const Gfx& g, int biome, Vec2 c, float r, float ry, float time, bool big);
 void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, float anim, float flash, bool enraged,
                float time, float shield_ratio, bool phase2 = false);

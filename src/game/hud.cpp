@@ -1,6 +1,7 @@
 #include "core/game.hpp"
 #include "game/formation.hpp"
 #include "game/kids.hpp"
+#include "game/relic_art.hpp"
 #include "game/render.hpp"
 #include "game/sim.hpp"
 #include "game/turrets.hpp"
@@ -280,9 +281,102 @@ void draw_card_face(Game& game, CardId id, Rectangle rr, int lvl) {
 
 namespace {
 
+void draw_relic_choice(Game& game) {
+    auto& run = *game.run;
+    const auto& g = game.gfx;
+    DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, Color{10, 6, 22, 214});
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (int k = 0; k < 14; ++k) {
+        float a = game.time * 0.2f + static_cast<float>(k) * PI / 7.0f;
+        Vec2 c{VIRTUAL_W * 0.5f, 560};
+        line(c, c + Vec2{std::cos(a), std::sin(a)} * 900.0f, 60, Color{255, 190, 80, 9});
+    }
+    glow(g, {VIRTUAL_W * 0.5f, 250}, 280, Color{255, 170, 60, 80});
+    EndBlendMode();
+    text(g, "RELIC FOUND", {VIRTUAL_W * 0.5f, 238}, 70 * (1.0f + 0.03f * std::sin(game.time * 4.0f)), GOLD_TINT);
+    text(g, "TAKE ONE - IT CHANGES THE REST OF THE RUN", {VIRTUAL_W * 0.5f, 304}, 21, Color{226, 220, 240, 255});
+    constexpr float cw = 212.0f, ch = 380.0f, gap = 16.0f;
+    int n = static_cast<int>(run.relic_offer.size());
+    float x0 = (VIRTUAL_W - (cw * static_cast<float>(n) + gap * static_cast<float>(n - 1))) * 0.5f;
+    for (int i = 0; i < n; ++i) {
+        RelicId id = run.relic_offer[static_cast<size_t>(i)];
+        const auto& def = relic_def(id);
+        float k = ease_out_back((run.pick_anim - static_cast<float>(i) * 0.12f) / 0.35f);
+        if (k <= 0.01f) continue;
+        Rectangle r{x0 + static_cast<float>(i) * (cw + gap), 370, cw, ch};
+        bool focused = run.pick_focus == i || pointer_in(game, r);
+        float s = k * (focused ? 1.05f : 1.0f);
+        Vec2 c{r.x + cw * 0.5f, r.y + ch * 0.5f};
+        Rectangle rr{c.x - cw * 0.5f * s, c.y - ch * 0.5f * s, cw * s, ch * s};
+        panel(rr, mix(Color{26, 20, 40, 250}, def.color, 0.13f), focused ? def.color : darken(def.color, 0.35f), 0.12f,
+              focused ? 6.0f : 4.0f);
+        draw_relic(g, id, {c.x, rr.y + 108 * s + std::sin(game.time * 2.4f + static_cast<float>(i)) * 5.0f}, 66 * s,
+                   game.time);
+        text_fit(g, def.name, {c.x, rr.y + 218 * s}, 28 * s, rr.width - 20 * s, WHITE);
+        std::string_view d = def.desc;
+        auto nl = d.find('\n');
+        text_fit(g, d.substr(0, nl), {c.x, rr.y + 266 * s}, 20 * s, rr.width - 20 * s, Color{232, 230, 244, 255},
+                 false);
+        if (nl != std::string_view::npos) {
+            text_fit(g, d.substr(nl + 1), {c.x, rr.y + 294 * s}, 20 * s, rr.width - 20 * s, Color{232, 230, 244, 255},
+                     false);
+        }
+        if (!game.meta.relic_found(id)) {
+            DrawRectangleRounded({rr.x + rr.width - 82 * s, rr.y - 12 * s, 90 * s, 30 * s}, 0.5f, 6,
+                                 Color{255, 80, 70, 255});
+            text(g, "NEW", {rr.x + rr.width - 37 * s, rr.y + 3 * s}, 19 * s, WHITE);
+        }
+        if (!game.touch_ui) key_badge(g, {c.x, rr.y + rr.height + 22}, i == 0 ? "1" : i == 1 ? "2" : "3");
+        if (k > 0.9f && (hit(game, r) || (run.pick_focus == i && IsKeyPressed(KEY_ENTER)))) {
+            pick_card(game, i);
+            return;
+        }
+    }
+}
+
+// Letterboxed name card while the boss drops in.
+void draw_boss_intro(Game& game) {
+    auto& run = *game.run;
+    const auto& g = game.gfx;
+    const BossGenome& b = run.boss_intro_mini ? run.mini_boss : run.boss;
+    float t = 2.0f - run.boss_intro_t;
+    float in = ease_out_back(t / 0.25f);
+    float out = std::clamp(run.boss_intro_t / 0.3f, 0.0f, 1.0f);
+    float bh = 96.0f * std::min(1.0f, t * 6.0f) * out;
+    DrawRectangleRec({0, 0, VIRTUAL_W, bh}, BLACK);
+    DrawRectangleRec({0, VIRTUAL_H - bh, VIRTUAL_W, bh}, BLACK);
+    float y = 620.0f;
+    float slide = (1.0f - std::min(1.0f, in)) * 700.0f;
+    DrawRectangleGradientH(0, static_cast<int>(y - 66), VIRTUAL_W / 2, 132, Color{0, 0, 0, 0},
+                           with_alpha(Color{8, 4, 14, 225}, out));
+    DrawRectangleGradientH(VIRTUAL_W / 2, static_cast<int>(y - 66), VIRTUAL_W / 2, 132,
+                           with_alpha(Color{8, 4, 14, 225}, out), Color{0, 0, 0, 0});
+    line({360 - 300 * std::min(1.0f, in), y - 66}, {360 + 300 * std::min(1.0f, in), y - 66}, 4,
+         with_alpha(b.accent, out));
+    line({360 - 300 * std::min(1.0f, in), y + 66}, {360 + 300 * std::min(1.0f, in), y + 66}, 4,
+         with_alpha(b.accent, out));
+    text_fit(g, b.name, {360 - slide, y - 14}, 54, 660, with_alpha(b.accent, out));
+    text(g, run.boss_intro_mini ? "MINI-BOSS" : "STAGE BOSS", {360 + slide, y + 34}, 22, with_alpha(WHITE, out));
+}
+
+void draw_relic_row(Game& game) {
+    const auto& run = *game.run;
+    for (size_t i = 0; i < run.relic_order.size(); ++i) {
+        Vec2 p{30.0f, HUD_TOP + 118.0f + static_cast<float>(i) * 48.0f};
+        const auto& def = relic_def(run.relic_order[i]);
+        draw_relic(game.gfx, def.id, p, 20, game.time);
+        if (pointer_in(game, {p.x - 22, p.y - 22, 44, 44}))
+            queue_tooltip(p + Vec2{120, 20}, def.name, def.desc, def.color);
+    }
+}
+
 void draw_cards(Game& game) {
     auto& run = *game.run;
     const auto& g = game.gfx;
+    if (run.pick_kind == PickKind::Relic) {
+        draw_relic_choice(game);
+        return;
+    }
     DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, Color{8, 6, 20, 205});
     float pulse = 1.0f + 0.05f * std::sin(game.time * 5.0f);
     BeginBlendMode(BLEND_ADDITIVE);
@@ -295,8 +389,9 @@ void draw_cards(Game& game) {
     constexpr float cw = 212.0f;
     constexpr float ch = 380.0f;
     constexpr float gap = 16.0f;
-    float x0 = (VIRTUAL_W - (cw * 3 + gap * 2)) * 0.5f;
-    for (int i = 0; i < 3; ++i) {
+    int offered = run.offer_count;
+    float x0 = (VIRTUAL_W - (cw * static_cast<float>(offered) + gap * static_cast<float>(offered - 1))) * 0.5f;
+    for (int i = 0; i < offered; ++i) {
         CardId id = run.offer[static_cast<size_t>(i)];
         float k = ease_out_back((run.pick_anim - static_cast<float>(i) * 0.08f) / 0.3f);
         if (k <= 0.01f) continue;
@@ -330,9 +425,13 @@ void draw_cards(Game& game) {
                     run.soldiers, formation_name(run.formation));
     text_fit(g, summary, {VIRTUAL_W * 0.5f, strip.y + 27}, 19, strip.width - 24, Color{200, 220, 255, 255}, false);
 
-    if (run.rerolls > 0) {
-        if (button(game, {VIRTUAL_W * 0.5f - 130, 898, 260, 68}, std::format("REROLL ({})", run.rerolls),
-                   Color{90, 110, 200, 255}, true, 28, KEY_R)) {
+    {
+        bool free = run.rerolls > 0;
+        int cost = reroll_cost(run);
+        bool can = free || run.coins >= cost;
+        if (button(game, {VIRTUAL_W * 0.5f - 150, 898, 300, 68},
+                   free ? std::format("REROLL ({} FREE)", run.rerolls) : std::format("REROLL  {} COINS", cost),
+                   can ? Color{90, 110, 200, 255} : Color{70, 72, 86, 255}, can, 25, KEY_R)) {
             reroll_cards(game);
         }
     }
@@ -430,7 +529,17 @@ void draw_build_menu(Game& game) {
                 return;
             }
         } else {
-            text(g, "APEX LEVEL 5 MAXED", {r.x + r.width / 2, r.y + 214}, 26, GOLD_TINT);
+            text(g, "APEX LEVEL 5", {r.x + r.width / 2, r.y + 158}, 22, GOLD_TINT);
+            int cost = overdrive_cost(run);
+            bool running = t.overdrive_t > 0.0f;
+            bool can = !running && run.coins >= cost;
+            if (button(game, {r.x + 20, r.y + 186, r.width - 40, 62},
+                       running ? std::format("OVERDRIVE {:.0f}S", t.overdrive_t) : std::format("OVERDRIVE  {}", cost),
+                       can ? Color{226, 104, 36, 255} : Color{90, 90, 100, 255}, can, 26, KEY_ENTER, true)) {
+                overdrive_turret(game, slot);
+                run.build_slot = -1;
+                return;
+            }
         }
         if (button(game, {r.x + r.width / 2 - 80, r.y + 266, 160, 38},
                    std::format("SELL +{}", turret_refund(t.type, t.level, run.turret_cost_mult)),
@@ -716,6 +825,19 @@ void render_hud(Game& game) {
                      Color{255, 115, 75, 220});
             }
         }
+        // Break bar: shots during a wind-up fill it, a full bar leaves the boss helpless.
+        Rectangle bb{hb.x, hb.y + hb.height + 4, hb.width, 11};
+        if (e.broken_t > 0.0f) {
+            float k = 0.5f + 0.5f * std::sin(game.time * 16.0f);
+            bar(bb, e.broken_t / (e.mini_boss ? 3.2f : 4.2f), mix(GOLD_TINT, WHITE, k), Color{0, 0, 0, 170});
+            text(g, "BROKEN!  +50% DAMAGE", {VIRTUAL_W * 0.5f, hb.y + hb.height * 0.5f}, 17, WHITE);
+        } else {
+            bool window = e.telegraph_t > 0.0f;
+            float k = window ? 0.5f + 0.5f * std::sin(game.time * 22.0f) : 0.0f;
+            bar(bb, e.poise / e.poise_max, mix(Color{255, 176, 50, 255}, WHITE, k * 0.7f), Color{0, 0, 0, 170});
+            text(g, "BREAK", {bb.x - 6, bb.y + 5}, 12, window ? WHITE : Color{255, 196, 90, 255}, Align::Right, false);
+        }
+        hb.y += 14.0f;
         if (e.shield_hp > 0.0f && e.shield_max > 0.0f) {
             bar({hb.x, hb.y + hb.height + 3, hb.width, 7}, e.shield_hp / e.shield_max, Color{120, 215, 255, 255},
                 Color{0, 0, 0, 130});
@@ -885,7 +1007,12 @@ void render_hud(Game& game) {
         }
     }
 
-    if (run.banner.timer > 0.0f) {
+    if (run.banner.timer > 0.0f && run.banner.slim) {
+        float t = 1.0f - run.banner.timer / run.banner.duration;
+        float in = ease_out_back(t / 0.2f);
+        float out = std::clamp(run.banner.timer / 0.3f, 0.0f, 1.0f);
+        text(g, run.banner.title, {VIRTUAL_W * 0.5f, WALL_TOP - 34.0f}, 34 * in, with_alpha(run.banner.color, out));
+    } else if (run.banner.timer > 0.0f) {
         float t = 1.0f - run.banner.timer / run.banner.duration;
         float in = ease_out_back(t / 0.18f);
         float out = std::clamp(run.banner.timer / 0.35f, 0.0f, 1.0f);
@@ -920,6 +1047,15 @@ void render_hud(Game& game) {
     flush_key_badges(g);
     if (run.build_slot >= 0 && !run.picking && !game.paused) draw_build_menu(game);
 
+    if (!run.picking && !game.paused) {
+        draw_relic_row(game);
+        if (run.boss_intro_t > 0.0f) draw_boss_intro(game);
+    }
+    if (run.squad_hit_t > 0.0f) {
+        DrawRectangleGradientV(0, static_cast<int>(WALL_BOTTOM), VIRTUAL_W, static_cast<int>(PANEL_TOP - WALL_BOTTOM),
+                               Color{255, 40, 40, 0},
+                               Color{255, 40, 40, static_cast<unsigned char>(run.squad_hit_t * 330)});
+    }
     if (run.picking) draw_cards(game);
     if (game.paused) draw_pause(game);
 

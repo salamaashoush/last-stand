@@ -12,6 +12,7 @@ class MenuState : public IGameState {
     void update(Game& game, float dt) override;
     void render(Game& game) override;
     GameStateId id() const override { return GameStateId::Menu; }
+    void open_oaths() { oaths_open_ = true; }
 
   private:
     struct Walker {
@@ -30,6 +31,7 @@ class MenuState : public IGameState {
     float fire_timer_{};
     int selected_stage_{1};
     bool daily_open_{false};
+    bool oaths_open_{false};
     int daily_amount_{0};
 };
 
@@ -53,6 +55,8 @@ class ResultsState : public IGameState {
   private:
     float t_{};
     float gems_shown_{};
+    int last_rank_{};
+    bool chest_opened_{false};
 };
 
 class ArmoryState : public IGameState {
@@ -76,6 +80,10 @@ class MissionsState : public IGameState {
     void update(Game&, float) override {}
     void render(Game& game) override;
     GameStateId id() const override { return GameStateId::Missions; }
+    void set_tab(int tab) { tab_ = tab; }
+
+  private:
+    int tab_{0};
 };
 
 } // namespace ls

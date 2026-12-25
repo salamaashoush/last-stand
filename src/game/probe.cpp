@@ -48,6 +48,7 @@ Metrics fight(Game& game, const MetaProgress& meta, const Setup& before_start, c
     run.rng = Rng{424242};
     run.phase = WavePhase::Fighting;
     run.wave = 3;
+    run.director = false;
     run.squad_x = run.squad_target_x = VIRTUAL_W * 0.5f;
     if (after_start) after_start(game);
     // The wall must survive the whole fight or soldier and wall readings collapse to zero.

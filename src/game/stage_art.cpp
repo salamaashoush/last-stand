@@ -552,7 +552,7 @@ void paint_glacier(const Gfx& g, const Theme& th, Rng& r) {
         crystal_cluster(g, r, p, r.uniform(58, 92), rgba(110, 214, 255));
 }
 
-void live_glacier(const Gfx& g, float t) {
+void live_glacier(const Gfx&, float t) {
     for (int k = 0; k < 9; ++k) {
         float y = 150 + fi(k) * 96;
         water_glint({ice_river(y) - 50 + fi((k * 5) % 7) * 16, y}, 20, t * 1.4f + fi(k) * 0.9f, WHITE);

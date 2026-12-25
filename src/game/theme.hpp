@@ -993,14 +993,14 @@ inline BossGenome make_boss_genome(int key, bool mini) {
 // Each campaign boss owns a body that matches its name; endless bosses draw one from the seed.
 inline BossBody boss_body_for(int key, bool mini) {
     using B = BossBody;
-    static constexpr std::array<BossBody, 20> full{B::Brute,   B::Serpent, B::Golem,   B::Demon,    B::Toad,
-                                                   B::Eye,     B::Stalker, B::Pharaoh, B::Demon,    B::Sovereign,
-                                                   B::Kraken,  B::Mech,    B::Lich,    B::Golem,    B::Mech,
-                                                   B::Serpent, B::Spider,  B::Lich,    B::Devourer, B::Sovereign};
-    static constexpr std::array<BossBody, 20> minis{B::Brute,   B::Stalker, B::Golem,   B::Demon,   B::Toad,
-                                                    B::Eye,     B::Stalker, B::Golem,   B::Demon,   B::Lich,
-                                                    B::Kraken,  B::Mech,    B::Lich,    B::Stalker, B::Mech,
-                                                    B::Serpent, B::Spider,  B::Stalker, B::Eye,     B::Devourer};
+    static constexpr std::array<BossBody, 20> full{B::Brute,  B::Serpent, B::Golem,   B::Demon,    B::Toad,
+                                                   B::Eye,    B::Stalker, B::Pharaoh, B::Knight,   B::Sovereign,
+                                                   B::Kraken, B::Mech,    B::Lich,    B::Mammoth,  B::Crawler,
+                                                   B::Angler, B::Spider,  B::Reaper,  B::Devourer, B::Clockwork};
+    static constexpr std::array<BossBody, 20> minis{B::Brute,   B::Stalker, B::Golem,   B::Demon,  B::Toad,
+                                                    B::Eye,     B::Stalker, B::Mammoth, B::Knight, B::Lich,
+                                                    B::Kraken,  B::Crawler, B::Reaper,  B::Golem,  B::Mech,
+                                                    B::Serpent, B::Spider,  B::Knight,  B::Eye,    B::Devourer};
     if (key >= 1 && key <= 20) return (mini ? minis : full)[static_cast<size_t>(key - 1)];
     return static_cast<BossBody>((key * 5 + (mini ? 3 : 0)) % BOSS_BODY_COUNT);
 }

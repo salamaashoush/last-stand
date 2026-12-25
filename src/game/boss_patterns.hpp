@@ -23,6 +23,12 @@ enum class BossBody : uint8_t {
     Spider,
     Devourer,
     Sovereign,
+    Knight,
+    Mammoth,
+    Crawler,
+    Angler,
+    Reaper,
+    Clockwork,
     Count
 };
 
@@ -48,20 +54,11 @@ struct Signature {
 
 inline Signature boss_signature(BossBody b) {
     static constexpr std::array<Signature, static_cast<size_t>(BossBody::Count)> S{{
-        {"WALL QUAKE!", 0.40f},
-        {"BURROW SURGE!", 0.30f},
-        {"GLACIAL VISE!", 0.35f},
-        {"HELLFIRE STOMP!", 0.30f},
-        {"PLAGUE LOBS!", 0.30f},
-        {"DEATH GAZE!", 0.30f},
-        {"NIGHT SLASH!", 0.25f},
-        {"JUDGEMENT!", 0.45f},
-        {"TENTACLE SLAM!", 0.32f},
-        {"ORBITAL SWEEP!", 0.28f},
-        {"SOUL CHECKER!", 0.30f},
-        {"WEB TRAP!", 0.35f},
-        {"EVENT HORIZON!", 0.35f},
-        {"TOTAL ECLIPSE!", 0.40f},
+        {"WALL QUAKE!", 0.40f},    {"BURROW SURGE!", 0.30f},  {"GLACIAL VISE!", 0.35f}, {"HELLFIRE STOMP!", 0.30f},
+        {"PLAGUE LOBS!", 0.30f},   {"DEATH GAZE!", 0.30f},    {"NIGHT SLASH!", 0.25f},  {"JUDGEMENT!", 0.45f},
+        {"TENTACLE SLAM!", 0.32f}, {"ORBITAL SWEEP!", 0.28f}, {"SOUL CHECKER!", 0.30f}, {"WEB TRAP!", 0.35f},
+        {"EVENT HORIZON!", 0.35f}, {"TOTAL ECLIPSE!", 0.40f}, {"HAMMERFALL!", 0.38f},   {"AVALANCHE!", 0.32f},
+        {"LASER GRID!", 0.26f},    {"RIPTIDE MAW!", 0.35f},   {"SCYTHE ARC!", 0.30f},   {"MIDNIGHT STRIKES!", 0.28f},
     }};
     return S[std::min(static_cast<size_t>(b), S.size() - 1)];
 }
@@ -158,6 +155,55 @@ inline std::vector<DeckStrike> signature_pattern(BossBody body, float squad_x, i
         float first = far_gap();
         all_but(first, 230.0f, 0.0f);
         all_but(first < W * 0.5f ? first + 250.0f : first - 250.0f, 230.0f, 1.5f);
+        break;
+    }
+    case BossBody::Knight:
+        // One heavy blow that follows, then the ground answers on both sides of it.
+        add(squad_x, 105.0f, 0.0f, true);
+        add(squad_x - 210.0f, 80.0f, 0.95f);
+        add(squad_x + 210.0f, 80.0f, 0.95f);
+        break;
+    case BossBody::Mammoth: {
+        // Rolls inward from both edges; the middle is safe until it is not.
+        for (int i = 0; i < 2; ++i) {
+            float x = 70.0f + 130.0f * static_cast<float>(i);
+            add(x, 66.0f, 0.4f * static_cast<float>(i));
+            add(W - x, 66.0f, 0.4f * static_cast<float>(i));
+        }
+        add(W * 0.5f, 90.0f, 1.9f);
+        break;
+    }
+    case BossBody::Crawler:
+        for (int beat = 0; beat < 1 + phase; ++beat) {
+            float shift = beat % 2 == 0 ? 0.0f : 120.0f;
+            for (int k = 0; k < 3; ++k)
+                add(60.0f + shift + 240.0f * static_cast<float>(k), 34.0f, 0.8f * static_cast<float>(beat));
+        }
+        break;
+    case BossBody::Angler:
+        // Drags everything toward the lure, then bites where the squad ended up.
+        add(squad_x, 80.0f, 0.0f, true, true);
+        all_but(far_gap(), 300.0f, 1.5f);
+        break;
+    case BossBody::Reaper: {
+        bool ltr = squad_x > W * 0.5f;
+        for (int pass = 0; pass < (phase >= 2 ? 2 : 1); ++pass) {
+            for (int i = 0; i < 4; ++i) {
+                int k = (ltr != (pass == 1)) ? i : 3 - i;
+                add(90.0f + 180.0f * static_cast<float>(k), 86.0f,
+                    0.24f * static_cast<float>(i) + 1.7f * static_cast<float>(pass));
+            }
+        }
+        break;
+    }
+    case BossBody::Clockwork: {
+        // Twelve chimes compressed into a sweep that doubles back on itself.
+        int n = 5 + 2 * phase;
+        for (int i = 0; i < n; ++i) {
+            int fold = i % 10;
+            int k = fold < 6 ? fold : 10 - fold;
+            add(60.0f + 120.0f * static_cast<float>(k), 58.0f, 0.42f * static_cast<float>(i));
+        }
         break;
     }
     case BossBody::Count:

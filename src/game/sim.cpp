@@ -228,7 +228,7 @@ void shockwave(Run& run, Vec2 pos, float from, float to, float life, Color c) {
 void explosion_fx(Run& run, Vec2 pos, float radius, Color tint) {
     float k = std::clamp(radius / 60.0f, 0.55f, 2.8f);
     // 1. Instant white-hot core flash + double shockwave rings (fast white pressure ring + colored outer blast wave).
-    additive_particle(run, pos, {}, 0.14f, radius * 0.55f, radius * 2.15f, Color{255, 252, 232, 255}, PGlow, 0.0f);
+    additive_particle(run, pos, {}, 0.14f, radius * 0.45f, radius * 1.35f, Color{255, 236, 190, 225}, PGlow, 0.0f);
     shockwave(run, pos, radius * 0.18f, radius * 1.15f, 0.19f, Color{255, 250, 225, 225});
     shockwave(run, pos, radius * 0.30f, radius * 1.65f, 0.32f, with_alpha(brighten(tint, 0.35f), 0.80f));
     // 2. Contrast dark billowing smoke plume behind the fire so explosions pop on bright biomes too.
@@ -264,7 +264,9 @@ void explosion_fx(Run& run, Vec2 pos, float radius, Color tint) {
     for (int i = 0; i < (radius >= 95.0f ? 8 : 5); ++i) {
         gib(run, pos, i % 2 ? Color{72, 60, 52, 255} : Color{42, 34, 30, 255}, 3.2f, 280.0f * k, 280.0f, 0.85f);
     }
-    run.pending_decals.push_back({pos, radius * 0.85f, Color{26, 20, 18, 105}, run.rng.uniform(0, 360), 1});
+    if (radius >= 90.0f || run.rng.chance(0.3f)) {
+        run.pending_decals.push_back({pos, radius * 0.7f, Color{26, 20, 18, 105}, run.rng.uniform(0, 360), 1});
+    }
 }
 
 void death_fx(Run& run, Vec2 pos, float radius, Color body, Color blood, bool big) {
@@ -670,13 +672,64 @@ void kill_enemy(Ctx& c, int idx) {
 
     Color blood = enemy_blood_color(type);
     Color body = enemy_body_color(type);
-    if (run.rng.chance(type == EnemyType::Walker || type == EnemyType::Runner ? 0.5f : 1.0f)) {
+    if (run.rng.chance(type == EnemyType::Walker || type == EnemyType::Runner ? 0.2f : 0.6f)) {
         run.pending_decals.push_back(
-            {pos, radius * run.rng.uniform(0.9f, 1.3f), with_alpha(blood, 0.4f), run.rng.uniform(0, 360), 0});
+            {pos, radius * run.rng.uniform(0.9f, 1.3f), with_alpha(blood, 0.26f), run.rng.uniform(0, 360), 0});
     }
     death_fx(run, pos, radius, body, blood,
              type == EnemyType::Boss || type == EnemyType::Brute || type == EnemyType::Warlord || elite);
     c.game.sound.play(Sfx::Splat, 0.35f, run.rng.uniform(0.8f, 1.3f));
+    // What spills out depends on what was inside.
+    switch (type) {
+    case EnemyType::Necromancer:
+    case EnemyType::Healer:
+        for (int k = 0; k < 7; ++k) gib(run, pos, Color{236, 228, 204, 255}, 4.0f, 220.0f, 300.0f, 1.2f);
+        for (int k = 0; k < 5; ++k) {
+            additive_particle(run, pos, {run.rng.uniform(-50, 50), run.rng.uniform(-190, -90)}, 0.9f, 15.0f, 4.0f,
+                              blood, PGlow, 0.8f);
+        }
+        break;
+    case EnemyType::Phantom:
+        for (int k = 0; k < 10; ++k) {
+            float a = run.rng.uniform(0, 2 * PI);
+            additive_particle(run, pos, {std::cos(a) * 90.0f, std::sin(a) * 60.0f - 120.0f}, 0.7f, 20.0f, 3.0f,
+                              Color{170, 100, 255, 255}, PSmoke, 1.2f);
+        }
+        shockwave(run, pos, radius * 1.6f, 4.0f, 0.3f, Color{205, 150, 255, 220});
+        break;
+    case EnemyType::Juggernaut:
+    case EnemyType::Disruptor:
+    case EnemyType::Shielder:
+        for (int k = 0; k < 9; ++k) {
+            gib(run, pos, k % 2 ? Color{150, 158, 178, 255} : Color{214, 166, 84, 255}, 5.0f, 260.0f, 320.0f, 1.1f);
+            spark_streak(run, pos, {run.rng.uniform(-380, 380), run.rng.uniform(-420, 160)}, 0.34f, 3.0f,
+                         Color{255, 224, 140, 255});
+        }
+        if (type == EnemyType::Disruptor) shockwave(run, pos, 6.0f, 96.0f, 0.26f, Color{95, 236, 255, 235});
+        break;
+    case EnemyType::Burrower:
+        for (int k = 0; k < 8; ++k)
+            gib(run, pos, k % 2 ? Color{116, 86, 56, 255} : Color{150, 116, 78, 255}, 4.4f, 170.0f, 260.0f, 0.9f);
+        break;
+    case EnemyType::Berserker:
+        for (int k = 0; k < 8; ++k) {
+            additive_particle(run, pos, {run.rng.uniform(-110, 110), run.rng.uniform(-240, -40)}, 0.5f, 17.0f, 4.0f,
+                              Color{255, 90, 40, 255}, PFire, 1.6f);
+        }
+        break;
+    case EnemyType::Spitter:
+        run.pending_decals.push_back({pos, radius * 1.5f, Color{140, 220, 60, 120}, run.rng.uniform(0, 360), 0});
+        for (int k = 0; k < 9; ++k) gib(run, pos, Color{186, 255, 100, 255}, 3.4f, 230.0f, 240.0f, 0.8f);
+        break;
+    case EnemyType::Flyer:
+        for (int k = 0; k < 5; ++k) {
+            particle(run, pos, {run.rng.uniform(-70, 70), run.rng.uniform(10, 70)}, 0.9f, 4.0f, 2.0f,
+                     Color{66, 40, 76, 230}, PDisc, 1.5f, 40.0f);
+        }
+        break;
+    default:
+        break;
+    }
 
     if (elite) {
         run.tally.elites++;
@@ -1798,6 +1851,37 @@ void update_bullets(Ctx& c, float dt) {
                 apply_frost(run, te, 0.35f, 1.0f);
                 burst(run, hit_pos, 3, Color{160, 235, 255, 255}, 110.0f, 3.0f, PStar, 0.25f);
             }
+        }
+        // Each weapon leaves its own mark where it lands.
+        switch (b.shard || b.phantom ? UnitType::Count : b.unit) {
+        case UnitType::Gunner:
+            if (run.rng.chance(0.4f))
+                spark_streak(run, hit_pos, {run.rng.uniform(-260, 260), run.rng.uniform(60, 240)}, 0.12f, 2.0f,
+                             Color{255, 170, 70, 255}, 4.0f);
+            break;
+        case UnitType::Shotgunner:
+            gib(run, hit_pos, darken(enemy_body_color(te.type), 0.2f), 3.2f, 190.0f, 210.0f, 0.5f);
+            if (run.rng.chance(0.4f))
+                particle(run, hit_pos, {0, -40}, 0.24f, 6.0f, 18.0f, Color{230, 200, 170, 120}, PSmoke, 2.0f);
+            break;
+        case UnitType::Sniper:
+            shockwave(run, hit_pos, 5.0f, 52.0f, 0.2f, Color{150, 234, 255, 235});
+            for (int sp = 0; sp < 5; ++sp) {
+                spark_streak(run, hit_pos, {run.rng.uniform(-130, 130), run.rng.uniform(-620, -300)}, 0.18f, 3.0f,
+                             Color{180, 242, 255, 255}, 3.0f);
+            }
+            break;
+        case UnitType::Flamer:
+            if (run.rng.chance(0.10f))
+                particle(run, hit_pos, {run.rng.uniform(-24, 24), -90}, 0.55f, 8.0f, 26.0f, Color{52, 40, 38, 130},
+                         PSmoke, 1.4f);
+            break;
+        case UnitType::Cryo:
+            for (int sp = 0; sp < 3; ++sp)
+                gib(run, hit_pos, sp ? Color{170, 234, 255, 255} : WHITE, 2.4f, 170.0f, 190.0f, 0.5f);
+            break;
+        default:
+            break;
         }
         if (b.volt) {
             int arcs = b.crit ? 3 : 2;
@@ -4042,6 +4126,7 @@ void send_strike_team(Ctx& c) {
 // next surge along; a wall under real pressure earns a breather once the peak has passed.
 float update_pacing(Ctx& c, float dt) {
     auto& run = c.run;
+    if (!run.director) return 1.0f;
     float near = 0.0f;
     for (const auto& e : run.enemies) {
         if (e.dead || e.type == EnemyType::Barrel || e.pos.y < WALL_TOP - 330.0f) continue;
@@ -4623,7 +4708,7 @@ void trigger_frenzy(Game& game) {
     run.frenzy_t = 6.0f + 1.5f * static_cast<float>(run.stats.level_of(CardId::Adrenaline));
     run.zoom_kick = 0.8f;
     run.flash = 0.35f;
-    run.banner = {"OMAR'S RALLY!", "YALLA! x2 FIRE RATE + CRIT + PUSH", Color{255, 190, 50, 255}, 1.6f, 1.6f};
+    run.banner = {"OMAR'S RALLY!", "YALLA! x2 FIRE RATE + CRIT + PUSH", Color{255, 190, 50, 255}, 1.2f, 1.2f, true};
     game.sound.play(Sfx::BossRoar, 0.7f, 1.6f);
     game.sound.play(Sfx::LevelUp, 0.8f, 0.8f);
     // Rally wave pushes back monsters crowding the wall!
@@ -4650,7 +4735,7 @@ void trigger_ali(Game& game) {
     int adr = run.stats.level_of(CardId::Adrenaline);
     float heal = run.stats.wall_max * (0.10f + 0.03f * static_cast<float>(adr));
     if (run.wall_hp < run.stats.wall_max) run.wall_hp = std::min(run.stats.wall_max, run.wall_hp + heal);
-    run.banner = {"ALI'S PEACE SIGN!", "HORDE CHARMED + WALL HEALED!", Color{255, 130, 170, 255}, 1.8f, 1.8f};
+    run.banner = {"ALI'S PEACE SIGN!", "HORDE CHARMED + WALL HEALED!", Color{255, 130, 170, 255}, 1.2f, 1.2f, true};
     game.sound.play(Sfx::GateGood, 1.0f, 1.3f);
     game.sound.play(Sfx::Gem, 0.9f, 0.8f);
     float bonus = 0.7f * static_cast<float>(adr);
@@ -4696,7 +4781,7 @@ void trigger_salama(Game& game) {
     int adr = run.stats.level_of(CardId::Adrenaline);
     int heads = 3 + (adr > 0 ? 1 : 0);
     float dmg = std::max(150.0f, squad_power(run) * (1.85f + 0.45f * static_cast<float>(adr)));
-    run.banner = {"SALAMA BABA BOOM!", "GIANT EXPLODING DAD HEADS!", Color{255, 210, 65, 255}, 1.8f, 1.8f};
+    run.banner = {"SALAMA BABA BOOM!", "GIANT EXPLODING DAD HEADS!", Color{255, 210, 65, 255}, 1.2f, 1.2f, true};
     game.sound.play(Sfx::Cannon, 0.9f, 0.75f);
     game.sound.play(Sfx::LevelUp, 0.8f, 1.1f);
     Vec2 launch{VIRTUAL_W * 0.5f, WALL_TOP - 28.0f};
@@ -4752,7 +4837,10 @@ void trigger_airstrike(Game& game) {
     run.airstrike_cd = run.stats.airstrike_cooldown();
     run.banner = {run.stats.orbital_strike ? "ORBITAL FURY!" : "AIRSTRIKE INBOUND!",
                   run.stats.orbital_strike ? "NAPALM CARPET BOMBING!" : "V-SQUADRON CARPET BOMBING!",
-                  run.stats.orbital_strike ? Color{255, 110, 200, 255} : Color{255, 165, 60, 255}, 1.3f, 1.3f};
+                  run.stats.orbital_strike ? Color{255, 110, 200, 255} : Color{255, 165, 60, 255},
+                  1.1f,
+                  1.1f,
+                  true};
     add_shake(run, 6.0f);
     game.sound.play(Sfx::Laser, 0.55f, 0.45f);
     game.sound.play(Sfx::Explosion, 0.4f, 0.65f);

@@ -93,7 +93,7 @@ void Bloom::apply(const RenderTexture2D& canvas, float canvas_scale, bool touch)
     }
     begin_canvas(canvas, canvas_scale);
     BeginBlendMode(BLEND_ADDITIVE);
-    DrawTexturePro(a_.texture, {0, 0, BW, -BH}, {0, 0, VIRTUAL_W, VIRTUAL_H}, {0, 0}, 0.0f, Color{255, 255, 255, 150});
+    DrawTexturePro(a_.texture, {0, 0, BW, -BH}, {0, 0, VIRTUAL_W, VIRTUAL_H}, {0, 0}, 0.0f, Color{255, 255, 255, 112});
     EndBlendMode();
 }
 

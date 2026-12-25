@@ -571,6 +571,7 @@ void prepare_stage_sheet(Game& game, int stage) {
         e.hp = e.max_hp = 100.0f;
         e.pos = {spawns[i].x, rng.uniform(330.0f, 930.0f)};
         e.anim = rng.uniform(0, 9);
+        e.wobble_seed = rng.uniform(0, 100);
         run.enemies.push_back(e);
     }
     Enemy boss;
@@ -587,13 +588,50 @@ void prepare_stage_sheet(Game& game, int stage) {
 }
 
 int gallery_page_count() {
-    return 27 + MAX_STAGE;
+    return 27 + MAX_STAGE + 4;
 }
 
 // Everything that renders into an offscreen target (ground textures, decals) happens here,
 // before the caller binds the canvas, because raylib texture modes cannot nest.
 void gallery_prepare(Game& game, int page) {
     game.meta.last_daily_day = today_index();
+    if (page == 47) {
+        prepare_stage_sheet(game, 7);
+        auto& run = *game.run;
+        run.rank = MAX_RANK;
+        run.relic_offer = {RelicId::GlassCannon, RelicId::TimeCrystal, RelicId::PhoenixBanner};
+        run.pick_kind = PickKind::Relic;
+        run.picking = true;
+        run.pick_anim = 2.0f;
+        return;
+    }
+    if (page == 48) {
+        game.meta.record(Lifetime::StagesCleared, 6);
+        game.meta.sworn = 0b01000101u;
+        game.meta.rank = 9;
+        game.meta.rank_xp = 300;
+        g_menu.enter(game);
+        g_menu.open_oaths();
+        return;
+    }
+    if (page == 49) {
+        game.meta.relics_found = 0x25FFu;
+        g_missions.enter(game);
+        g_missions.set_tab(1);
+        return;
+    }
+    if (page == 50) {
+        prepare_stage_sheet(game, 8);
+        auto& run = *game.run;
+        run.relic_order = {RelicId::GlassCannon, RelicId::StormFlask, RelicId::MirrorShield};
+        run.strikes = signature_pattern(BossBody::Pharaoh, 220.0f, 1, run.rng);
+        for (auto& s : run.strikes) s.t = 0.75f;
+        run.strike_color = run.boss.accent;
+        auto& boss = run.enemies.back();
+        boss.telegraph_kind = 8;
+        boss.telegraph_t = 0.6f;
+        return;
+    }
     if (page >= 27) {
         prepare_stage_sheet(game, page - 26);
         return;
@@ -755,6 +793,14 @@ void gallery_prepare(Game& game, int page) {
 }
 
 void render_gallery(Game& game, int page) {
+    if (page == 48) {
+        g_menu.render(game);
+        return;
+    }
+    if (page == 49) {
+        g_missions.render(game);
+        return;
+    }
     if (page >= 27) {
         render_world(game);
         game.bloom.apply(game.canvas, game.canvas_scale, false);

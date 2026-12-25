@@ -423,6 +423,7 @@ struct Banner {
     Color color{WHITE};
     float timer{};
     float duration{};
+    bool slim{false}; // a caption, not a curtain: used for things that happen every few seconds
 };
 
 struct RunStatsTally {
@@ -548,6 +549,7 @@ struct Run {
     float web_t{};
     float dodge_cd{};
     float squad_hit_t{};
+    bool director{true}; // off in the probe, whose arms must fight the exact same stream
     Pace pace{Pace::Build};
     float pace_t{};
     float intensity{};
@@ -603,6 +605,8 @@ struct Run {
     std::vector<Decal> pending_decals;
 
     Rng rng{0xC0FFEEull};
+
+    int pick_count() const { return pick_kind == PickKind::Relic ? static_cast<int>(relic_offer.size()) : offer_count; }
 
     bool has_relic(RelicId id) const { return relics[static_cast<size_t>(id)]; }
 

@@ -3,8 +3,10 @@
 #include "game/boss_art.hpp"
 #include "game/formation.hpp"
 #include "game/kids.hpp"
+#include "game/monster_art.hpp"
 #include "game/render_parts.hpp"
 #include "game/sim.hpp"
+#include "game/soldier_art.hpp"
 #include "game/stage_art.hpp"
 #include "game/turrets.hpp"
 #include <algorithm>
@@ -197,23 +199,6 @@ void draw_dress(const Gfx& g, int biome, Vec2 c, float r, float ry, float time, 
     }
 }
 
-void jagged_mouth(const Gfx& g, Vec2 m, float w, float h, Color outline, Color inside, int teeth, bool fangs) {
-    Color bone{238, 230, 206, 255};
-    ellipse(g, m, w + 2.0f, h + 2.0f, outline);
-    ellipse(g, m, w, h, inside);
-    for (int k = 0; k < teeth; ++k) {
-        float t = (static_cast<float>(k) + 0.5f) / static_cast<float>(teeth) - 0.5f;
-        float x = m.x + t * w * 1.7f;
-        float edge = std::sqrt(std::max(0.0f, 1.0f - 4.0f * t * t));
-        float tw = w / static_cast<float>(teeth) * 0.8f;
-        float top = m.y - h * edge;
-        bool fang = fangs && (k == 0 || k == teeth - 1);
-        tri({x - tw, top}, {x + tw, top}, {x, top + h * (fang ? 1.4f : 0.8f)}, bone);
-        if (!fangs || k % 2 == 1)
-            tri({x - tw * 0.7f, m.y + h * edge}, {x + tw * 0.7f, m.y + h * edge}, {x, m.y + h * edge - h * 0.6f}, bone);
-    }
-}
-
 void draw_barrel(const Gfx& g, Vec2 p, float r, float flash, float hp_ratio, float time) {
     Color red{196, 52, 36, 255};
     Color dark{90, 20, 14, 255};
@@ -246,58 +231,12 @@ void draw_barrel(const Gfx& g, Vec2 p, float r, float flash, float hp_ratio, flo
                              Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 150)});
 }
 
-void draw_bat(const Gfx& g, Vec2 p, float r, float anim, float flash, Color body, bool elite, float time) {
-    Color outline = darken(body, 0.75f);
-    Color membrane = darken(body, 0.3f);
-    ellipse(g, p + Vec2{0, r * 2.2f}, r * 1.4f, r * 0.35f, Color{0, 0, 0, 55});
-    if (elite) glow(g, p, r * 2.6f, Color{255, 210, 60, 120});
-    float flap = std::sin(anim * 22.0f);
-    float span = r * (1.8f + 0.5f * flap);
-    float lift = r * 0.6f * flap;
-    for (int side = -1; side <= 1; side += 2) {
-        float sx = static_cast<float>(side);
-        Vec2 root = p + Vec2{sx * r * 0.4f, -r * 0.1f};
-        Vec2 tip = p + Vec2{sx * span, -r * 0.5f - lift};
-        Vec2 mid = p + Vec2{sx * span * 0.6f, r * 0.55f - lift * 0.4f};
-        Vec2 low = p + Vec2{sx * span * 0.9f, r * 0.35f - lift * 0.7f};
-        tri(root, tip, mid, outline);
-        tri(mid, tip, low, outline);
-        Vec2 inset{-sx * 1.5f, 1.5f};
-        tri(root + inset, tip + inset * 1.5f, mid + Vec2{0, -1.5f}, membrane);
-        tri(mid + Vec2{0, -1.5f}, tip + inset * 1.5f, low + Vec2{-sx * 1.5f, -1.5f}, membrane);
-        line(root, tip, std::max(1.5f, r * 0.12f), outline);
-    }
-    disc(g, p, r * 0.62f + 2.0f, outline);
-    disc(g, p, r * 0.62f, body);
-    for (int side = -1; side <= 1; side += 2) {
-        Vec2 ear = p + Vec2{static_cast<float>(side) * r * 0.32f, -r * 0.5f};
-        tri(ear + Vec2{-r * 0.14f, 0}, ear + Vec2{r * 0.14f, 0},
-            ear + Vec2{static_cast<float>(side) * r * 0.08f, -r * 0.4f}, outline);
-    }
-    glow(g, p + Vec2{-r * 0.22f, -r * 0.05f}, r * 0.45f, Color{255, 55, 35, 195});
-    glow(g, p + Vec2{r * 0.22f, -r * 0.05f}, r * 0.45f, Color{255, 55, 35, 195});
-    disc(g, p + Vec2{-r * 0.22f, -r * 0.05f}, r * 0.12f, Color{255, 220, 120, 255});
-    disc(g, p + Vec2{r * 0.22f, -r * 0.05f}, r * 0.12f, Color{255, 220, 120, 255});
-    tri(p + Vec2{-r * 0.16f, r * 0.25f}, p + Vec2{-r * 0.06f, r * 0.25f}, p + Vec2{-r * 0.11f, r * 0.5f}, WHITE);
-    tri(p + Vec2{r * 0.06f, r * 0.25f}, p + Vec2{r * 0.16f, r * 0.25f}, p + Vec2{r * 0.11f, r * 0.5f}, WHITE);
-    if (flash > 0.0f)
-        disc(g, p, r * 0.7f, Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 160)});
-    (void)time;
-}
-
-// Enemies are one silhouette (feet, arms and body share a single outline) with an angry face
-// that tells each type apart at a glance.
 void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, float flash, bool slowed, bool elite,
                   float time, float shield_ratio, float shield_flash, bool armored, Color tint, float tint_amount,
-                  int biome, float hurt, bool frozen, bool burrowed, bool corroded, bool buffed, float rage_k) {
+                  int biome, float hurt, bool frozen, bool burrowed, bool corroded, bool buffed, float rage_k,
+                  int variant) {
     if (type == EnemyType::Barrel) {
         draw_barrel(g, p, r, flash, 1.0f, time);
-        return;
-    }
-    if (type == EnemyType::Flyer) {
-        Color bat = blend(enemy_body_color(type), tint, tint_amount);
-        if (slowed || frozen) bat = mix(bat, Color{170, 220, 255, 255}, frozen ? 0.7f : 0.45f);
-        draw_bat(g, p, r, anim, flash, bat, elite, time);
         return;
     }
     if (burrowed) {
@@ -315,366 +254,36 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
     if (rage_k > 0.05f) base = mix(base, Color{255, 50, 35, 255}, rage_k * 0.55f);
     if (corroded) base = mix(base, Color{150, 235, 70, 255}, 0.35f);
     if (slowed || frozen) base = mix(base, Color{170, 220, 255, 255}, frozen ? 0.65f : 0.45f);
-    Color body = base;
-    Color shade = darken(base, 0.38f);
-    Color rim = brighten(base, 0.3f);
-    Color outline = darken(base, 0.78f);
-    Color inside{46, 8, 14, 255};
-    float stride =
-        (type == EnemyType::Runner || type == EnemyType::Berserker || type == EnemyType::Phantom) ? 16.0f : 9.0f;
-    float step = frozen ? 0.0f : std::sin(anim * stride);
-    float squash = type == EnemyType::Exploder ? 1.0f + std::sin(anim * 8.0f) * 0.07f : 1.0f - std::abs(step) * 0.035f;
-    Vec2 c = p - Vec2{0, std::abs(step) * r * 0.06f};
-    float ry = r * squash * (1.0f - 0.16f * hurt);
-    float rw = r * (1.0f + 0.14f * hurt);
-    float ow = std::max(2.0f, r * 0.1f);
-    bool big = type == EnemyType::Brute || type == EnemyType::Warlord || type == EnemyType::Berserker ||
-               type == EnemyType::Juggernaut;
-
+    if (elite) glow(g, p, r * 2.4f, Color{255, 210, 60, static_cast<unsigned char>(110 + 50 * std::sin(time * 6.0f))});
+    if (buffed) glow(g, p, r * 1.9f, Color{255, 180, 60, 90});
+    if (rage_k > 0.2f) {
+        glow(g, p, r * (1.75f + rage_k * 0.8f), Color{255, 65, 35, static_cast<unsigned char>(135 * rage_k)});
+    }
     if (type == EnemyType::Warlord) {
-        // Tight local warlord command ring (wide 190px battlefield aura is rendered in ground pass).
         float pulse = 0.65f + 0.35f * std::sin(time * 5.0f);
         ring(g, p, r * 1.35f + 4.0f * pulse, Color{255, 185, 65, static_cast<unsigned char>(110 * pulse)});
     }
-    ellipse(g, p + Vec2{0, r * 0.92f}, r * 1.0f, r * 0.34f, Color{0, 0, 0, 85});
-    if (buffed) glow(g, c, r * 1.9f, Color{255, 180, 60, 70});
-    if (elite) glow(g, c, r * 2.3f, Color{255, 210, 60, static_cast<unsigned char>(100 + 50 * std::sin(time * 6.0f))});
-    if (type == EnemyType::Exploder) glow(g, c, r * 2.1f, Color{220, 255, 80, 90});
-    if (type == EnemyType::Healer) glow(g, c, r * 2.1f, Color{90, 245, 145, 85});
-    if (rage_k > 0.2f) {
-        glow(g, c, r * (1.75f + rage_k * 0.8f), Color{255, 65, 35, static_cast<unsigned char>(135 * rage_k)});
-    }
-
-    Vec2 feet[2] = {p + Vec2{-r * 0.38f, r * 0.9f + step * r * 0.08f},
-                    p + Vec2{r * 0.38f, r * 0.9f - step * r * 0.08f}};
-    float arm_w = r * (big ? 0.5f : 0.34f);
-    float hand_r = r * (big ? 0.3f : 0.2f);
-    Vec2 shoulders[2], hands[2];
-    for (int side = 0; side < 2; ++side) {
-        float sx = side == 0 ? -1.0f : 1.0f;
-        float reach = (side == 0 ? -step : step) * r * 0.14f;
-        shoulders[side] = c + Vec2{sx * r * 0.7f, r * 0.05f};
-        hands[side] = c + Vec2{sx * r * (big ? 0.95f : 0.82f), r * 0.66f + reach};
-    }
-
-    for (const auto& f : feet) ellipse(g, f, r * 0.25f + ow, r * 0.16f + ow, outline);
-    for (int k = 0; k < 2; ++k) {
-        line(shoulders[k], hands[k], arm_w + ow * 2.0f, outline);
-        disc(g, hands[k], hand_r + ow, outline);
-    }
-    ellipse(g, c, rw + ow, ry + ow, outline);
-
-    for (const auto& f : feet) ellipse(g, f, r * 0.25f, r * 0.16f, shade);
-    for (int k = 0; k < 2; ++k) line(shoulders[k], hands[k], arm_w, body);
-    ellipse(g, c, rw, ry, body);
-    for (int k = 0; k < 3; ++k) {
-        float t = static_cast<float>(k) / 2.0f;
-        ellipse(g, c + Vec2{0, ry * (0.46f - 0.1f * t)}, r * (0.9f - 0.08f * t), ry * (0.5f - 0.08f * t),
-                with_alpha(shade, 0.3f));
-    }
-    glow(g, c + Vec2{-r * 0.25f, -ry * 0.5f}, r * 0.8f, with_alpha(rim, 0.45f));
-    glow(g, c + Vec2{-r * 0.35f, -ry * 0.58f}, r * 0.22f, Color{255, 255, 255, 60});
-    for (int k = 0; k < 2; ++k) {
-        disc(g, hands[k], hand_r, body);
-        if (big || type == EnemyType::Runner) {
-            for (int cl = -1; cl <= 1; ++cl) {
-                Vec2 at = hands[k] + Vec2{static_cast<float>(cl) * hand_r * 0.55f, hand_r * 0.7f};
-                tri(at + Vec2{-hand_r * 0.2f, 0}, at + Vec2{hand_r * 0.2f, 0}, at + Vec2{0, hand_r * 0.6f},
-                    Color{236, 228, 204, 255});
-            }
-        }
-    }
-
-    if (big) {
-        float hr = r * 0.36f;
-        for (int side = -1; side <= 1; side += 2) {
-            float sx = static_cast<float>(side);
-            Vec2 root = c + Vec2{sx * r * 0.5f, -ry * 0.68f};
-            for (int pass = 0; pass < 2; ++pass) {
-                for (int i = 0; i <= 6; ++i) {
-                    float t = static_cast<float>(i) / 6.0f;
-                    Vec2 q = root + Vec2{sx * hr * (0.6f * t + 0.3f * t * t), -hr * (1.1f * t - 0.3f * t * t)};
-                    float w = hr * 0.35f * (1.0f - 0.8f * t);
-                    disc(g, q, pass == 0 ? w + ow * 0.7f : w, pass == 0 ? outline : Color{236, 226, 200, 255});
-                }
-            }
-        }
-    }
-
-    auto brow = [&](Vec2 e, float er, float sx, float droop) {
-        line(e + Vec2{-sx * er * 1.4f, -er * (1.5f + droop)}, e + Vec2{sx * er * 1.0f, -er * 0.7f},
-             std::max(2.5f, r * 0.13f), outline);
-    };
-    auto eye = [&](Vec2 e, float er, Color iris, bool slit) {
-        disc(g, e, er + std::max(1.5f, r * 0.05f), outline);
-        disc(g, e, er, iris);
-        if (slit) {
-            DrawRectangleRounded({e.x - er * 0.18f, e.y - er * 0.7f, er * 0.36f, er * 1.4f}, 0.8f, 4,
-                                 Color{20, 8, 8, 255});
-        } else {
-            disc(g, e + Vec2{0, er * 0.3f}, er * 0.5f, Color{20, 8, 8, 255});
-        }
-        disc(g, e + Vec2{-er * 0.3f, -er * 0.25f}, er * 0.22f, Color{255, 255, 255, 200});
-    };
-
-    switch (type) {
-    case EnemyType::Walker: {
-        float er = r * 0.22f;
-        Vec2 el = c + Vec2{-r * 0.33f, -r * 0.08f};
-        Vec2 erp = c + Vec2{r * 0.36f, -r * 0.02f};
-        eye(el, er * 1.1f, Color{240, 240, 200, 255}, false);
-        eye(erp, er * 0.85f, Color{240, 240, 200, 255}, false);
-        brow(el, er, -1.0f, 0.2f);
-        brow(erp, er, 1.0f, -0.3f);
-        jagged_mouth(g, c + Vec2{r * 0.05f, r * 0.45f}, r * 0.38f, r * 0.14f, outline, inside, 5, false);
-        ellipse(g, c + Vec2{r * 0.22f, r * 0.62f}, r * 0.05f, r * 0.1f, Color{170, 230, 120, 200});
-        break;
-    }
-    case EnemyType::Runner: {
-        float er = r * 0.22f;
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.33f, -r * 0.05f};
-            glow(g, e, er * 2.5f, Color{255, 220, 60, 120});
-            eye(e, er, Color{255, 220, 70, 255}, true);
-            brow(e, er, static_cast<float>(side), 0.0f);
-        }
-        jagged_mouth(g, c + Vec2{0, r * 0.45f}, r * 0.42f, r * 0.16f, outline, inside, 6, true);
-        break;
-    }
-    case EnemyType::Brute: {
-        float er = r * 0.17f;
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.3f, -r * 0.1f};
-            eye(e, er, Color{255, 200, 80, 255}, false);
-            brow(e, er * 1.2f, static_cast<float>(side), 0.1f);
-        }
-        jagged_mouth(g, c + Vec2{0, r * 0.42f}, r * 0.5f, r * 0.18f, outline, inside, 6, true);
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 t0 = c + Vec2{static_cast<float>(side) * r * 0.35f, r * 0.5f};
-            tri(t0 + Vec2{-r * 0.07f, 0}, t0 + Vec2{r * 0.07f, 0},
-                t0 + Vec2{static_cast<float>(side) * r * 0.05f, -r * 0.35f}, Color{238, 230, 206, 255});
-        }
-        break;
-    }
-    case EnemyType::Spitter: {
-        Vec2 e = c + Vec2{0, -r * 0.14f};
-        float er = r * 0.34f;
-        eye(e, er, Color{230, 255, 140, 255}, true);
-        line(e + Vec2{-er * 1.2f, -er * 1.0f}, e + Vec2{er * 1.2f, -er * 0.55f}, std::max(3.0f, r * 0.14f), outline);
-        float open = 0.16f + 0.1f * std::sin(anim * 4.0f);
-        jagged_mouth(g, c + Vec2{0, r * 0.5f}, r * 0.34f, r * open, outline, Color{50, 8, 50, 255}, 4, false);
-        ellipse(g, c + Vec2{0, r * 0.55f}, r * 0.15f, r * open * 0.4f, Color{170, 255, 120, 255});
-        break;
-    }
-    case EnemyType::Exploder: {
-        for (int k = 0; k < 5; ++k) {
-            float a = static_cast<float>(k) * 1.26f + 0.4f;
-            Vec2 q = c + Vec2{std::cos(a) * r * 0.62f, std::sin(a) * r * 0.55f};
-            float pr = r * (0.12f + 0.04f * std::sin(anim * 6.0f + static_cast<float>(k)));
-            disc(g, q, pr + 1.5f, darken(body, 0.45f));
-            disc(g, q, pr, Color{250, 250, 130, 255});
-        }
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.27f, -r * 0.1f};
-            eye(e, r * 0.15f, Color{255, 255, 220, 255}, false);
-        }
-        jagged_mouth(g, c + Vec2{0, r * 0.33f}, r * 0.46f, r * 0.12f, outline, inside, 7, false);
-        break;
-    }
-    case EnemyType::Shielder: {
-        Rectangle visor{c.x - r * 0.62f, c.y - r * 0.3f, r * 1.24f, r * 0.34f};
-        DrawRectangleRounded({visor.x - 2, visor.y - 2, visor.width + 4, visor.height + 4}, 0.6f, 6, outline);
-        DrawRectangleRounded(visor, 0.6f, 6, Color{70, 76, 88, 255});
-        glow(g, {c.x - r * 0.25f, visor.y + visor.height * 0.5f}, r * 0.25f, Color{255, 80, 60, 200});
-        glow(g, {c.x + r * 0.25f, visor.y + visor.height * 0.5f}, r * 0.25f, Color{255, 80, 60, 200});
-        DrawRectangleRounded({c.x - r * 0.45f, visor.y + visor.height * 0.4f, r * 0.9f, visor.height * 0.2f}, 0.8f, 4,
-                             Color{255, 120, 80, 255});
-        jagged_mouth(g, c + Vec2{0, r * 0.32f}, r * 0.3f, r * 0.1f, outline, inside, 4, false);
-        break;
-    }
-    case EnemyType::Splitter: {
-        line(c + Vec2{-r * 0.85f, -r * 0.05f}, c + Vec2{r * 0.85f, r * 0.08f}, std::max(2.0f, r * 0.08f), outline);
-        line(c + Vec2{0, -r * 0.9f}, c + Vec2{-r * 0.1f, r * 0.9f}, std::max(2.0f, r * 0.08f), outline);
-        for (int k = 0; k < 3; ++k) {
-            Vec2 e = c + Vec2{static_cast<float>(k - 1) * r * 0.42f, -r * 0.3f + (k == 1 ? -r * 0.1f : 0.0f)};
-            eye(e, r * 0.13f, Color{255, 236, 180, 255}, true);
-            brow(e, r * 0.13f, k == 0 ? -1.0f : 1.0f, 0.0f);
-        }
-        jagged_mouth(g, c + Vec2{0, r * 0.45f}, r * 0.34f, r * 0.12f, outline, inside, 5, false);
-        break;
-    }
-    case EnemyType::Healer: {
-        // Hooded mystic shaman: draped cowl, deep shadowed face with glowing emerald eyes, rune trim, crystal staff.
-        Color robe = darken(body, 0.28f);
-        Color trim{145, 250, 175, 255};
-        // Draped hood peak & cowl framing the head.
-        tri(c + Vec2{-r * 1.02f, r * 0.12f}, c + Vec2{r * 1.02f, r * 0.12f}, c + Vec2{0, -r * 1.38f}, outline);
-        tri(c + Vec2{-r * 0.88f, r * 0.08f}, c + Vec2{r * 0.88f, r * 0.08f}, c + Vec2{0, -r * 1.2f}, robe);
-        // Dark hooded face interior so the hood wraps convincingly around the head.
-        ellipse(g, c + Vec2{0, -r * 0.05f}, r * 0.62f, r * 0.56f, Color{14, 28, 22, 255});
-        // Gold/emerald mystic hood trim & robe collar.
-        line(c + Vec2{-r * 0.65f, r * 0.42f}, c + Vec2{0, r * 0.72f}, std::max(2.0f, r * 0.11f), trim);
-        line(c + Vec2{r * 0.65f, r * 0.42f}, c + Vec2{0, r * 0.72f}, std::max(2.0f, r * 0.11f), trim);
-        disc(g, c + Vec2{0, -r * 0.62f}, r * 0.12f, trim);
-        // Glowing mystic eyes inside the shadowed cowl.
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.26f, -r * 0.06f};
-            glow(g, e, r * 0.44f, Color{90, 255, 160, 180});
-            disc(g, e, r * 0.15f, Color{195, 255, 220, 255});
-        }
-        // Emerald crystal healing staff.
-        Vec2 staff = c + Vec2{r * 1.02f, -r * 0.48f + std::sin(time * 5.0f) * r * 0.1f};
-        line(staff + Vec2{0, r * 1.25f}, staff, std::max(2.5f, r * 0.15f), Color{52, 36, 22, 255});
-        glow(g, staff, r * 0.68f, Color{95, 255, 155, 195});
-        DrawPoly(staff.to_raylib(), 4, r * 0.3f, 0, Color{40, 120, 70, 255});
-        DrawPoly(staff.to_raylib(), 4, r * 0.22f, 0, Color{185, 255, 210, 255});
-        break;
-    }
-    case EnemyType::Burrower: {
-        // Armored mole-stalker with glowing visor eyes & ridged carapace.
-        for (int k = -1; k <= 1; ++k) {
-            ellipse(g, c + Vec2{0, -r * 0.28f + static_cast<float>(k) * r * 0.22f}, r * 0.78f, r * 0.14f,
-                    darken(body, 0.25f));
-        }
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.3f, -r * 0.1f};
-            eye(e, r * 0.16f, Color{255, 200, 90, 255}, true);
-        }
-        jagged_mouth(g, c + Vec2{0, r * 0.42f}, r * 0.38f, r * 0.15f, outline, inside, 5, true);
-        break;
-    }
-    case EnemyType::Berserker: {
-        // Blazing crimson ravager with slanted fury eyes & warpaint.
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.32f, -r * 0.1f};
-            glow(g, e, r * 0.55f, Color{255, 80, 30, 180});
-            eye(e, r * 0.19f, Color{255, 230, 70, 255}, true);
-            brow(e, r * 0.2f, static_cast<float>(side), 0.25f);
-        }
-        jagged_mouth(g, c + Vec2{0, r * 0.42f}, r * 0.52f, r * 0.2f, outline, inside, 7, true);
-        break;
-    }
-    case EnemyType::Warlord: {
-        // Banner-bearing commander with fluttering crimson standard.
-        Vec2 pole_b = c + Vec2{r * 0.85f, r * 0.6f};
-        Vec2 pole_t = c + Vec2{r * 0.85f, -r * 1.7f};
-        line(pole_b, pole_t, std::max(3.0f, r * 0.12f), Color{42, 34, 30, 255});
-        float wave = std::sin(time * 8.0f + p.x) * r * 0.18f;
-        tri(pole_t, pole_t + Vec2{0, r * 0.85f}, pole_t + Vec2{r * 1.15f, r * 0.42f + wave}, Color{90, 16, 18, 255});
-        tri(pole_t + Vec2{2, 4}, pole_t + Vec2{2, r * 0.78f}, pole_t + Vec2{r * 1.0f, r * 0.42f + wave},
-            Color{220, 48, 42, 255});
-        disc(g, pole_t + Vec2{r * 0.34f, r * 0.42f + wave * 0.3f}, r * 0.15f, Color{255, 210, 65, 255});
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.3f, -r * 0.1f};
-            eye(e, r * 0.18f, Color{255, 215, 70, 255}, false);
-            brow(e, r * 0.2f, static_cast<float>(side), 0.15f);
-        }
-        jagged_mouth(g, c + Vec2{0, r * 0.42f}, r * 0.45f, r * 0.16f, outline, inside, 6, true);
-        break;
-    }
-    case EnemyType::Phantom: {
-        // Spectral Phase Wraith: shadowy void cowl, glowing violet eyes, crackling blink aura!
-        glow(g, c, r * 2.1f, Color{170, 90, 255, 110});
-        tri(c + Vec2{-r * 0.96f, r * 0.2f}, c + Vec2{r * 0.96f, r * 0.2f}, c + Vec2{0, -r * 1.32f}, outline);
-        tri(c + Vec2{-r * 0.82f, r * 0.12f}, c + Vec2{r * 0.82f, r * 0.12f}, c + Vec2{0, -r * 1.16f},
-            Color{56, 30, 102, 255});
-        ellipse(g, c + Vec2{0, -r * 0.05f}, r * 0.58f, r * 0.52f, Color{18, 10, 34, 255});
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.26f, -r * 0.08f};
-            glow(g, e, r * 0.52f, Color{215, 115, 255, 210});
-            tri(e + Vec2{-r * 0.16f, -r * 0.06f}, e + Vec2{r * 0.16f, -r * 0.06f}, e + Vec2{0, r * 0.16f},
-                Color{245, 200, 255, 255});
-        }
-        break;
-    }
-    case EnemyType::Juggernaut: {
-        // Armored Iron Siege Ram: massive steel shoulder plates, glowing crimson furnace visor, spiked ram faceplate!
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 sp = c + Vec2{static_cast<float>(side) * r * 0.78f, -r * 0.28f};
-            DrawPoly(sp.to_raylib(), 6, r * 0.42f + 2.0f, 0, outline);
-            DrawPoly(sp.to_raylib(), 6, r * 0.42f, 0, Color{128, 134, 152, 255});
-            disc(g, sp, r * 0.14f, Color{220, 185, 95, 255});
-        }
-        Rectangle mask{c.x - r * 0.72f, c.y - r * 0.44f, r * 1.44f, r * 0.82f};
-        DrawRectangleRounded({mask.x - 2, mask.y - 2, mask.width + 4, mask.height + 4}, 0.28f, 4, outline);
-        DrawRectangleRounded(mask, 0.28f, 4, Color{84, 88, 102, 255});
-        DrawRectangleRounded({mask.x + 4, mask.y + r * 0.18f, mask.width - 8, r * 0.2f}, 0.5f, 4,
-                             Color{255, 115, 45, 255});
-        glow(g, {c.x, mask.y + r * 0.28f}, r * 0.75f, Color{255, 115, 40, 145});
-        // Iron ram spikes along lower jaw
-        for (int k = -1; k <= 1; ++k) {
-            Vec2 sb = c + Vec2{static_cast<float>(k) * r * 0.34f, r * 0.4f};
-            tri(sb + Vec2{-r * 0.12f, 0}, sb + Vec2{r * 0.12f, 0}, sb + Vec2{0, r * 0.36f}, Color{210, 215, 228, 255});
-        }
-        break;
-    }
-    case EnemyType::Disruptor: {
-        // EMP Saboteur: twin crackling Tesla coils & glowing cyan cyclops scanner!
-        glow(g, c, r * 2.0f, Color{80, 230, 255, 105});
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 base = c + Vec2{static_cast<float>(side) * r * 0.55f, -ry * 0.55f};
-            Vec2 tip = base + Vec2{static_cast<float>(side) * r * 0.35f, -r * 0.65f};
-            line(base, tip, std::max(2.5f, r * 0.14f), Color{42, 54, 68, 255});
-            glow(g, tip, r * 0.42f, Color{95, 240, 255, 210});
-            disc(g, tip, r * 0.15f, WHITE);
-        }
-        Rectangle vis{c.x - r * 0.62f, c.y - r * 0.26f, r * 1.24f, r * 0.36f};
-        DrawRectangleRounded(vis, 0.5f, 4, Color{22, 34, 48, 255});
-        float scan = std::sin(time * 7.0f + p.x) * r * 0.28f;
-        glow(g, {c.x + scan, vis.y + vis.height * 0.5f}, r * 0.44f, Color{90, 240, 255, 220});
-        disc(g, {c.x + scan, vis.y + vis.height * 0.5f}, r * 0.15f, WHITE);
-        jagged_mouth(g, c + Vec2{0, r * 0.42f}, r * 0.34f, r * 0.11f, outline, inside, 4, false);
-        break;
-    }
-    case EnemyType::Necromancer: {
-        // Bone Acolyte: dark crypt hood, skull faceplate, glowing soul-fire skull staff!
-        Color cowl{36, 46, 52, 255};
-        glow(g, c, r * 2.0f, Color{110, 245, 195, 95});
-        tri(c + Vec2{-r * 1.02f, r * 0.18f}, c + Vec2{r * 1.02f, r * 0.18f}, c + Vec2{0, -r * 1.38f}, outline);
-        tri(c + Vec2{-r * 0.88f, r * 0.12f}, c + Vec2{r * 0.88f, r * 0.12f}, c + Vec2{0, -r * 1.2f}, cowl);
-        disc(g, c + Vec2{0, -r * 0.05f}, r * 0.52f, Color{228, 224, 210, 255});
-        for (int side = -1; side <= 1; side += 2) {
-            Vec2 e = c + Vec2{static_cast<float>(side) * r * 0.22f, -r * 0.1f};
-            disc(g, e, r * 0.16f, Color{20, 26, 28, 255});
-            glow(g, e, r * 0.34f, Color{115, 255, 200, 210});
-            disc(g, e, r * 0.08f, Color{190, 255, 230, 255});
-        }
-        // Soul-lantern staff on right
-        Vec2 staff = c + Vec2{r * 1.04f, -r * 0.52f + std::sin(time * 4.5f) * r * 0.08f};
-        line(staff + Vec2{0, r * 1.3f}, staff, std::max(2.5f, r * 0.14f), Color{56, 48, 42, 255});
-        glow(g, staff, r * 0.7f, Color{115, 255, 200, 205});
-        disc(g, staff, r * 0.24f, Color{226, 224, 212, 255});
-        disc(g, staff, r * 0.12f, Color{115, 255, 200, 255});
-        break;
-    }
-    case EnemyType::Flyer:
-    case EnemyType::Barrel:
-    case EnemyType::Boss:
-    case EnemyType::Count:
-        break;
-    }
-
-    if (!armored && type != EnemyType::Healer && type != EnemyType::Phantom && type != EnemyType::Necromancer)
-        draw_dress(g, biome, c, r, ry, time, big);
-    if (armored) {
-        if (type == EnemyType::Juggernaut) {
-            // Juggernaut already wears a heavy siege visor; reinforce with glowing shoulder bolts!
-            for (float sx : {-1.0f, 1.0f}) {
-                disc(g, c + Vec2{sx * r * 0.78f, -r * 0.14f}, r * 0.14f, Color{255, 195, 75, 240});
-            }
-        } else if (type == EnemyType::Phantom) {
-            // Sleek armored spectral hood rim without obscuring glowing eyes
-            ring(g, c + Vec2{0, -r * 0.12f}, r * 0.84f, Color{195, 185, 235, 210});
-        } else {
-            ellipse(g, c + Vec2{0, -r * 0.55f}, r * 0.82f, r * 0.44f, Color{50, 54, 62, 255});
-            ellipse(g, c + Vec2{0, -r * 0.6f}, r * 0.74f, r * 0.36f, Color{150, 156, 170, 255});
-            ellipse(g, c + Vec2{-r * 0.22f, -r * 0.72f}, r * 0.26f, r * 0.1f, Color{235, 240, 250, 190});
-        }
+    // Upright figures fill less of their collision circle than the old round bodies did.
+    float figure =
+        type == EnemyType::Exploder || type == EnemyType::Juggernaut || type == EnemyType::Splitter ? 1.05f : 1.2f;
+    MonsterHead head = draw_creature(g, {type, p, r * figure, anim, time, base, variant, hurt, rage_k, frozen});
+    Vec2 c = p;
+    float ry = r;
+    float ow = std::max(2.0f, r * 0.1f);
+    bool bare_headed = type == EnemyType::Walker || type == EnemyType::Runner || type == EnemyType::Splitter;
+    if (biome >= 0 && bare_headed && !armored) draw_dress(g, biome, head.at, head.r, head.r, time, false);
+    if (armored && type != EnemyType::Juggernaut && type != EnemyType::Shielder && type != EnemyType::Warlord) {
+        // Riveted half-helm.
+        DrawCircleSector(head.at.to_raylib(), head.r * 1.16f + 1.5f, 180, 360, 14, Color{34, 36, 46, 255});
+        DrawCircleSector(head.at.to_raylib(), head.r * 1.16f, 180, 360, 14, Color{150, 158, 176, 255});
+        line(head.at + Vec2{-head.r * 1.16f, 0}, head.at + Vec2{head.r * 1.16f, 0}, std::max(2.0f, head.r * 0.2f),
+             Color{98, 104, 122, 255});
+        line(head.at + Vec2{0, -head.r * 1.1f}, head.at, std::max(1.5f, head.r * 0.14f), Color{216, 222, 236, 255});
     }
     if (elite) {
-        float cw = r * 0.5f;
+        float cw = head.r * 0.85f;
         float ch = cw * 0.55f;
-        Vec2 cb{c.x, c.y - ry - ch * 0.15f};
+        Vec2 cb{head.at.x, head.at.y - head.r * 1.02f};
         Color gold{255, 205, 60, 255};
         Color gold_dark{170, 110, 20, 255};
         DrawRectangleRounded({cb.x - cw - 1.5f, cb.y - ch * 0.45f - 1.5f, cw * 2 + 3, ch * 0.5f + 3}, 0.3f, 4,
@@ -702,8 +311,8 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
              Color{165, 255, 90, 180});
     }
     if (flash > 0.0f)
-        ellipse(g, c, r + ow, ry + ow,
-                Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 150)});
+        glow(g, c, (r + ow) * 1.35f,
+             Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 215)});
 
     if (shield_ratio > 0.0f) {
         Rectangle sh{c.x - r * 1.15f, c.y + r * 0.45f, r * 2.3f, r * 0.8f};
@@ -1029,195 +638,8 @@ void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, 
 }
 
 void draw_soldier(const Gfx& g, Vec2 p, float recoil, UnitType u, float scale, float time, int biome, int level) {
-    const auto& def = unit_def(u);
-    auto S = [scale](float v) { return v * scale; };
-    Color dark{34, 34, 40, 255};
-    Color metal{86, 88, 98, 255};
-    Color skin{232, 184, 140, 255};
-    static const Color outfit[BIOME_COUNT] = {
-        {96, 116, 64, 255}, {206, 178, 128, 255}, {236, 240, 248, 255}, {64, 62, 68, 255}, {74, 108, 72, 255},
-        {88, 72, 134, 255}, {52, 132, 146, 255},  {128, 106, 86, 255},  {76, 66, 98, 255}, {64, 52, 118, 255},
-    };
-    Color uni = biome >= 0 && biome < BIOME_COUNT ? mix(def.uniform, outfit[biome], 0.3f) : def.uniform;
-    Color uni_dark = darken(uni, 0.5f);
-    float kick = recoil * S(3.0f);
-    Vec2 hand = p + Vec2{S(6.5f), S(-2) + kick};
-    float len = gun_length(static_cast<int>(u));
-
-    ellipse(g, p + Vec2{0, S(8)}, S(13), S(5), Color{0, 0, 0, 80});
-    if (u == UnitType::Flamer || u == UnitType::Cryo) {
-        Color tank_col = u == UnitType::Cryo ? Color{110, 215, 250, 255} : Color{226, 116, 48, 255};
-        for (int k = -1; k <= 1; k += 2) {
-            Rectangle tank{p.x + S(static_cast<float>(k) * 4.0f) - S(3.5f), p.y + S(1), S(7), S(11)};
-            DrawRectangleRounded({tank.x - S(1), tank.y - S(1), tank.width + S(2), tank.height + S(2)}, 0.6f, 6, dark);
-            DrawRectangleRounded(tank, 0.6f, 6, tank_col);
-        }
-    } else if (u == UnitType::Volt) {
-        Rectangle pack{p.x - S(6.5f), p.y + S(1), S(13), S(9.5f)};
-        DrawRectangleRounded({pack.x - S(1), pack.y - S(1), pack.width + S(2), pack.height + S(2)}, 0.4f, 4, dark);
-        DrawRectangleRounded(pack, 0.4f, 4, Color{72, 56, 118, 255});
-        disc(g, p + Vec2{S(-3.5f), S(5.5f)}, S(2.0f), Color{170, 225, 255, 255});
-        disc(g, p + Vec2{S(3.5f), S(5.5f)}, S(2.0f), Color{170, 225, 255, 255});
-    } else {
-        Rectangle pack{p.x - S(6), p.y + S(1), S(12), S(9)};
-        DrawRectangleRounded({pack.x - S(1), pack.y - S(1), pack.width + S(2), pack.height + S(2)}, 0.4f, 4, dark);
-        DrawRectangleRounded(pack, 0.4f, 4, darken(uni, 0.3f));
-    }
-    ellipse(g, p, S(12), S(8.5f), uni_dark);
-    ellipse(g, p, S(10.5f), S(7.2f), uni);
-    ellipse(g, p + Vec2{S(-3), S(-2.5f)}, S(4), S(2.2f), Color{255, 255, 255, 45});
-
-    Vec2 support = hand + Vec2{0, S(-len * 0.4f)};
-    line(p + Vec2{S(8), S(-1)}, hand, S(4.2f), uni_dark);
-    line(p + Vec2{S(8), S(-1)}, hand, S(2.8f), uni);
-    line(p + Vec2{S(-8), S(-1)}, support, S(4.2f), uni_dark);
-    line(p + Vec2{S(-8), S(-1)}, support, S(2.8f), uni);
-
-    Vec2 head = p + Vec2{S(-1.5f), S(-1.5f)};
-    disc(g, head, S(7.0f), Color{20, 22, 26, 255});
-    disc(g, head, S(6.0f), def.helmet);
-    ring(g, head, S(4.6f), with_alpha(darken(def.helmet, 0.4f), 0.9f));
-    if (level >= 5) {
-        // Veteran gold helmet stripe for leveled Armory units!
-        line(head + Vec2{0, S(-5.5f)}, head + Vec2{0, S(4.5f)}, S(1.8f),
-             level >= 8 ? Color{135, 235, 255, 255} : Color{255, 210, 70, 255});
-    }
-    disc(g, head + Vec2{S(-1.8f), S(-1.8f)}, S(2.2f), Color{255, 255, 255, 110});
-    switch (biome) {
-    case 0:
-        for (int k = 0; k < 5; ++k) {
-            float a = static_cast<float>(k) * 1.26f;
-            disc(g, head + Vec2{std::cos(a), std::sin(a)} * S(3.6f), S(1.3f), Color{70, 120, 50, 255});
-        }
-        break;
-    case 1:
-        line(head + Vec2{S(-6), S(1)}, head + Vec2{S(6), S(1)}, S(2.2f), Color{60, 40, 30, 255});
-        disc(g, head + Vec2{S(-3), S(1)}, S(1.8f), Color{120, 200, 230, 255});
-        disc(g, head + Vec2{S(3), S(1)}, S(1.8f), Color{120, 200, 230, 255});
-        ellipse(g, p + Vec2{0, S(-1)}, S(7), S(2.5f), Color{214, 190, 140, 255});
-        break;
-    case 2:
-        ring(g, head, S(6.6f), Color{250, 250, 255, 255});
-        ring(g, head, S(5.9f), Color{230, 234, 240, 255});
-        ellipse(g, p + Vec2{0, S(-1)}, S(7.5f), S(2.6f), Color{200, 50, 50, 255});
-        break;
-    case 3:
-        line(head + Vec2{S(-6), S(0.5f)}, head + Vec2{S(6), S(0.5f)}, S(1.6f), Color{20, 20, 24, 255});
-        disc(g, head + Vec2{0, S(5)}, S(2.6f), Color{40, 40, 44, 255});
-        break;
-    case 4:
-        disc(g, head + Vec2{S(-2.5f), S(1.5f)}, S(1.6f), Color{165, 245, 95, 255});
-        disc(g, head + Vec2{S(2.5f), S(1.5f)}, S(1.6f), Color{165, 245, 95, 255});
-        break;
-    case 5:
-        ring(g, head, S(6.5f), Color{190, 145, 255, 200});
-        break;
-    case 6:
-        // Deep-sea diving visor
-        disc(g, head + Vec2{0, S(1.2f)}, S(3.5f), Color{95, 235, 240, 210});
-        ring(g, head, S(6.4f), Color{210, 175, 80, 220});
-        break;
-    case 7:
-        // Brass forge welding goggles
-        disc(g, head + Vec2{S(-2.5f), S(1.0f)}, S(2.0f), Color{255, 180, 65, 235});
-        disc(g, head + Vec2{S(2.5f), S(1.0f)}, S(2.0f), Color{255, 180, 65, 235});
-        break;
-    case 8:
-        // Crypt silver brow crest
-        ring(g, head, S(6.4f), Color{135, 245, 200, 195});
-        break;
-    case 9:
-        // Cosmic star visor
-        ring(g, head, S(6.6f), Color{235, 130, 255, 220});
-        disc(g, head + Vec2{0, S(-1.0f)}, S(1.6f), Color{255, 230, 140, 240});
-        break;
-    default:
-        break;
-    }
-
-    auto gun = [&](float w, Color col) {
-        Rectangle r{hand.x - S(w * 0.5f), hand.y - S(len), S(w), S(len + 3)};
-        DrawRectangleRounded({r.x - S(0.8f), r.y - S(0.8f), r.width + S(1.6f), r.height + S(1.6f)}, 0.3f, 4,
-                             Color{15, 15, 20, 255});
-        DrawRectangleRounded(r, 0.3f, 4, col);
-    };
-    switch (u) {
-    case UnitType::Rifleman:
-        gun(3.6f, dark);
-        DrawRectangleV({hand.x - S(2.4f), hand.y - S(7)}, {S(4.8f), S(5)}, metal);
-        break;
-    case UnitType::Gunner:
-        DrawRectangleRounded({hand.x - S(4.8f), hand.y - S(9), S(9.6f), S(11)}, 0.3f, 4, metal);
-        for (int k = -1; k <= 1; ++k) {
-            DrawRectangleV({hand.x + S(static_cast<float>(k) * 2.2f) - S(0.9f), hand.y - S(len)}, {S(1.8f), S(len - 7)},
-                           dark);
-        }
-        DrawRectangleRounded({hand.x + S(3.2f), hand.y - S(4.0f), S(5.2f), S(6.0f)}, 0.3f, 4, Color{120, 104, 52, 255});
-        break;
-    case UnitType::Shotgunner:
-        gun(4.8f, dark);
-        DrawRectangleRounded({hand.x - S(3.4f), hand.y - S(len * 0.6f), S(6.8f), S(4)}, 0.3f, 4,
-                             Color{140, 92, 52, 255});
-        break;
-    case UnitType::Sniper:
-        gun(2.6f, dark);
-        DrawRectangleRounded({hand.x - S(2.4f), hand.y - S(13), S(4.8f), S(7)}, 0.4f, 4, metal);
-        disc(g, {hand.x, hand.y - S(10)}, S(1.4f), Color{120, 200, 255, 255});
-        break;
-    case UnitType::Grenadier:
-        gun(7.0f, Color{70, 74, 56, 255});
-        disc(g, {hand.x, hand.y - S(len)}, S(3.4f), dark);
-        for (int k = 0; k < 3; ++k)
-            disc(g, p + Vec2{S(-6 + static_cast<float>(k) * 3.5f), S(4)}, S(1.8f), Color{90, 124, 60, 255});
-        break;
-    case UnitType::Flamer: {
-        gun(4.6f, metal);
-        float k = 0.7f + 0.3f * std::sin(time * 25.0f);
-        glow(g, {hand.x, hand.y - S(len + 1)}, S(6) * k, Color{255, 160, 60, 220});
-        break;
-    }
-    case UnitType::Cryo: {
-        gun(4.2f, Color{74, 120, 152, 255});
-        DrawRectangleV({hand.x - S(1.5f), hand.y - S(len * 0.85f)}, {S(3.0f), S(len * 0.5f)},
-                       Color{160, 235, 255, 255});
-        glow(g, {hand.x, hand.y - S(len)}, S(5.5f), Color{140, 235, 255, 200});
-        break;
-    }
-    case UnitType::Volt: {
-        gun(4.4f, Color{64, 54, 102, 255});
-        for (int r = 0; r < 3; ++r) {
-            float ry = hand.y - S(6.0f + static_cast<float>(r) * 4.2f);
-            line({hand.x - S(3.2f), ry}, {hand.x + S(3.2f), ry}, S(1.4f), Color{180, 140, 255, 255});
-        }
-        float k = 0.7f + 0.3f * std::sin(time * 30.0f);
-        glow(g, {hand.x, hand.y - S(len + 1)}, S(6.5f) * k, Color{185, 130, 255, 220});
-        break;
-    }
-    case UnitType::Count:
-        break;
-    }
-    disc(g, hand, S(2.2f), skin);
-    disc(g, support, S(2.2f), skin);
-
-    if (recoil > 0.55f && def.shot != Shot::Flame) {
-        Vec2 tip = p + muzzle_offset(static_cast<int>(u), scale) + Vec2{0, kick};
-        Color fc = u == UnitType::Cryo     ? Color{140, 235, 255, 255}
-                   : u == UnitType::Volt   ? Color{195, 145, 255, 255}
-                   : u == UnitType::Sniper ? Color{255, 248, 195, 255}
-                                           : Color{255, 215, 105, 255};
-        float fl = (u == UnitType::Shotgunner ? 15.0f : u == UnitType::Sniper ? 14.0f : 10.5f) * recoil;
-        float fw = (u == UnitType::Shotgunner ? 7.0f : 4.2f) * recoil;
-        glow(g, tip + Vec2{0, S(-fl * 0.25f)}, S(fl * 1.15f), with_alpha(fc, recoil * 0.85f));
-        // Sharp 3-spike directional muzzle star!
-        tri(tip + Vec2{S(-fw * 0.65f), 0}, tip + Vec2{S(fw * 0.65f), 0}, tip + Vec2{0, S(-fl * 1.45f)},
-            with_alpha(fc, recoil * 0.95f));
-        tri(tip + Vec2{0, S(1.0f)}, tip + Vec2{S(-fw * 1.15f), S(-fl * 0.65f)},
-            tip + Vec2{S(fw * 1.15f), S(-fl * 0.65f)}, with_alpha(fc, recoil * 0.78f));
-        disc(g, tip + Vec2{0, S(-fl * 0.2f)}, S(fw * 0.65f), with_alpha(WHITE, recoil * 0.95f));
-        if (u == UnitType::Sniper) {
-            ring(g, tip + Vec2{0, S(-4.0f)}, S(8.5f * (1.2f - recoil * 0.4f)), with_alpha(fc, recoil * 0.7f));
-        }
-    }
+    draw_trooper(g, p, recoil, u, scale, time, biome, level);
+    if (recoil > 0.35f) draw_muzzle(g, p + muzzle_offset(static_cast<int>(u), scale), u, recoil, scale, time);
 }
 
 // Small world details living on the battlements: snow piling up over the run, rain
@@ -2273,7 +1695,7 @@ void flush_decals(Game& game) {
     for (const auto& d : run.pending_decals) {
         if (d.kind == 1) {
             if (auto* t = game.assets.get_texture("p_scorch")) {
-                sprite(*t, d.pos, d.radius * 2.6f, d.radius * 2.6f, d.rot, Color{20, 14, 10, 120});
+                sprite(*t, d.pos, d.radius * 2.6f, d.radius * 2.6f, d.rot, Color{20, 14, 10, 62});
             }
         } else {
             Rng r{static_cast<uint64_t>(d.pos.x * 31 + d.pos.y * 17)};
@@ -2711,66 +2133,7 @@ void draw_projectiles(Game& game, const Run& run) {
     const auto& g = game.gfx;
     BeginBlendMode(BLEND_ADDITIVE);
     for (const auto& a : run.acids) glow(g, a.pos, 18, Color{200, 90, 255, 200});
-    for (const auto& bl : run.bullets) {
-        Vec2 dir = bl.vel.normalized();
-        if (bl.flame) {
-            float k = 1.0f - bl.life / unit_def(UnitType::Flamer).life;
-            float sz = 12.0f + 26.0f * k;
-            float a = 1.0f - k * 0.75f;
-            glow(g, bl.pos, sz * 1.6f, Color{255, 90, 20, static_cast<unsigned char>(160 * a)});
-            glow(g, bl.pos, sz,
-                 Color{255, static_cast<unsigned char>(210 - 120 * k), 60, static_cast<unsigned char>(230 * a)});
-            glow(g, bl.pos, sz * 0.4f, Color{255, 250, 210, static_cast<unsigned char>(200 * a * (1.0f - k))});
-            continue;
-        }
-        if (bl.cryo) {
-            Vec2 tail = bl.pos - dir * 38.0f;
-            Vec2 perp{-dir.y, dir.x};
-            line(tail, bl.pos, 4.6f, Color{100, 220, 255, 165});
-            line(bl.pos - dir * 20.0f, bl.pos, 2.4f, Color{235, 252, 255, 245});
-            tri(bl.pos + dir * 8.0f, bl.pos - dir * 5.0f + perp * 4.2f, bl.pos - dir * 5.0f - perp * 4.2f,
-                Color{195, 245, 255, 245});
-            glow(g, bl.pos, 17.0f, Color{120, 230, 255, 185});
-            continue;
-        }
-        if (bl.volt) {
-            Vec2 perp{-dir.y, dir.x};
-            float zig = std::sin(game.time * 55.0f + bl.pos.y * 0.08f) * 4.5f;
-            Vec2 tail = bl.pos - dir * 28.0f;
-            Vec2 mid = bl.pos - dir * 14.0f + perp * zig;
-            line(tail, mid, 4.4f, Color{175, 115, 255, 195});
-            line(mid, bl.pos, 4.4f, Color{175, 115, 255, 215});
-            line(tail, mid, 1.8f, WHITE);
-            line(mid, bl.pos, 1.8f, WHITE);
-            glow(g, bl.pos, 19.0f, Color{185, 130, 255, 230});
-            disc(g, bl.pos, 4.8f, Color{240, 228, 255, 255});
-            continue;
-        }
-        Color core = bl.shard          ? Color{170, 230, 255, 255}
-                     : bl.phantom      ? Color{185, 140, 255, 255}
-                     : bl.supercharged ? Color{210, 145, 255, 255}
-                     : bl.crit         ? Color{255, 155, 50, 255}
-                     : bl.armor_pierce ? Color{255, 250, 185, 255}
-                                       : unit_def(bl.unit).tracer;
-        float len = bl.unit == UnitType::Sniper       ? 78.0f
-                    : bl.unit == UnitType::Shotgunner ? 26.0f
-                    : bl.crit                         ? 44.0f
-                                                      : 30.0f;
-        float w = bl.unit == UnitType::Sniper ? 4.2f : bl.unit == UnitType::Shotgunner ? 3.5f : bl.crit ? 3.4f : 2.6f;
-        Vec2 tail = bl.pos - dir * len;
-        line(tail, bl.pos - dir * len * 0.42f, w * 0.8f, with_alpha(core, 0.32f));
-        line(bl.pos - dir * len * 0.52f, bl.pos, w * 1.55f, with_alpha(core, 0.72f));
-        line(bl.pos - dir * len * 0.32f, bl.pos, w * 0.7f, WHITE);
-        glow(g, bl.pos, w * (bl.crit ? 5.2f : 4.4f), with_alpha(core, 0.90f));
-        if (bl.crit) {
-            Vec2 perp{-dir.y, dir.x};
-            line(bl.pos - perp * 7.5f, bl.pos + perp * 7.5f, 2.0f, Color{255, 245, 185, 220});
-        }
-        if (bl.unit == UnitType::Sniper) {
-            ring(g, bl.pos - dir * 24.0f, 9.5f, with_alpha(core, 0.55f));
-            ring(g, bl.pos - dir * 48.0f, 6.0f, with_alpha(core, 0.30f));
-        }
-    }
+    for (const auto& bl : run.bullets) draw_round(g, bl, game.time);
     for (const auto& bolt : run.bolts) {
         float a = bolt.life / bolt.max_life;
         for (size_t i = 1; i < bolt.points.size(); ++i) {
@@ -2798,6 +2161,7 @@ void render_world(Game& game) {
 
     draw_backdrop(game, run.theme, game.time);
     draw_stage_zones(game, run);
+    draw_night(run.theme);
 
     // Tactical carpet-bombing corridor while Airstrike V-Squadron is sweeping overhead!
     if (run.plane_t >= 0.0f) {
@@ -2997,7 +2361,8 @@ void render_world(Game& game) {
         draw_monster(g, e->type, e->pos, e->radius, e->anim, e->flash, e->slow_timer > 0.0f, e->elite, game.time,
                      e->shield_max > 0.0f ? std::max(0.0f, e->shield_hp / e->shield_max) : 0.0f, e->shield_flash,
                      e->armor > 0.0f, run.theme.enemy_tint, run.theme.enemy_tint_amount, run.theme.biome, e->hurt,
-                     e->freeze_timer > 0.0f, e->burrowed, e->corrode_timer > 0.0f, e->warlord_buff > 0.0f, rage_k);
+                     e->freeze_timer > 0.0f, e->burrowed, e->corrode_timer > 0.0f,
+                     e->warlord_buff > 0.0f || e->rally_t > 0.0f, rage_k, static_cast<int>(e->wobble_seed));
         bool show_bar =
             (e->type == EnemyType::Brute || e->type == EnemyType::Spitter || e->type == EnemyType::Exploder ||
              e->type == EnemyType::Splitter || e->type == EnemyType::Shielder || e->type == EnemyType::Healer ||
@@ -3016,13 +2381,12 @@ void render_world(Game& game) {
     for (const auto& gate : run.gates) draw_gate(game, gate);
     for (const Enemy* e : order) {
         if (e->type != EnemyType::Flyer) continue;
-        Color bat = blend(enemy_body_color(EnemyType::Flyer), run.theme.enemy_tint, run.theme.enemy_tint_amount);
-        if (e->slow_timer > 0.0f || e->freeze_timer > 0.0f) bat = mix(bat, Color{170, 220, 255, 255}, 0.5f);
-        draw_bat(g, e->pos, e->radius, e->anim, e->flash, bat, e->elite, game.time);
+        draw_monster(g, e->type, e->pos, e->radius, e->anim, e->flash, e->slow_timer > 0.0f, e->elite, game.time, 0.0f,
+                     0.0f, false, run.theme.enemy_tint, run.theme.enemy_tint_amount, run.theme.biome, e->hurt,
+                     e->freeze_timer > 0.0f);
     }
     for (const auto& f : run.loot) draw_loot(game, f);
 
-    draw_night(run.theme);
     draw_night_lights(game, run);
     draw_projectiles(game, run);
 

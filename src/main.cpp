@@ -49,6 +49,23 @@ void capture_if_requested(ls::Game& game) {
     UnloadImage(img);
 }
 
+// LS_PERF=1 logs the CPU cost of a frame every two seconds, next to how crowded the field was.
+void perf_sample(const ls::Game& game, double seconds) {
+    static const bool on = std::getenv("LS_PERF") != nullptr;
+    if (!on) return;
+    static double sum = 0.0, worst = 0.0;
+    static int n = 0;
+    sum += seconds;
+    worst = std::max(worst, seconds);
+    if (++n < 120) return;
+    TraceLog(LOG_INFO, "PERF avg=%.2fms worst=%.2fms fps=%d enemies=%d bullets=%d particles=%d", sum * 1000.0 / n,
+             worst * 1000.0, GetFPS(), game.run ? static_cast<int>(game.run->enemies.size()) : 0,
+             game.run ? static_cast<int>(game.run->bullets.size()) : 0,
+             game.run ? static_cast<int>(game.run->particles.size()) : 0);
+    sum = worst = 0.0;
+    n = 0;
+}
+
 #ifdef __EMSCRIPTEN__
 // Render at the screen's real pixel density (capped lower on mobile touch devices to keep
 // WebGL fill-rate and battery usage lean); raylib scales touch/mouse coordinates automatically.
@@ -66,6 +83,7 @@ void frame() {
 #ifdef __EMSCRIPTEN__
     fit_canvas();
 #endif
+    double frame_start = GetTime();
     float dt = std::min(GetFrameTime(), 1.0f / 20.0f);
     game.time += dt;
     game.update_input();
@@ -118,6 +136,8 @@ void frame() {
         }
         n++;
     }
+    rlDrawRenderBatchActive();
+    perf_sample(game, GetTime() - frame_start);
     EndDrawing();
 
     game.sound.end_frame();
