@@ -16,86 +16,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - run: pip install clang-format==23.1.8
+      - run: just format-check rules
+
   build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-linux
+      - run: just test probe
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-14 libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
-
-      - name: Configure
-        run: cmake -B build -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-
-      - name: Build
-        run: cmake --build build -j$(nproc)
-
-      - name: Test
-        working-directory: build
-        run: ctest --output-on-failure
-
-  format-check:
+  sanitize:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-linux
+      - run: just sanitize
 
-      - name: Install clang-format
-        run: pip install clang-format==23.1.8
-
-      - name: Check formatting
-        run: find src tests -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
-
-  clang-tidy:
+  tidy:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-14 clang-tidy libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev
-
-      - name: Configure
-        run: cmake -B build -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_BUILD_TYPE=Debug
-
-      - name: Build
-        run: cmake --build build -j$(nproc)
-
-      - name: Run clang-tidy
-        run: find src -name '*.cpp' | xargs clang-tidy -p build
+      - uses: ./.github/actions/setup-linux
+      - run: pip install clang-tidy==23.1.8
+      - run: just tidy
 
   web-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Emscripten
-        uses: mymindstorm/setup-emsdk@v16
-
-      - name: Configure
-        run: emcmake cmake -B build-web -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build
-        run: cmake --build build-web -j$(nproc)
+      - uses: extractions/setup-just@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - uses: mymindstorm/setup-emsdk@v16
+      - run: just web
 
       - name: Prepare Pages artifact
         run: |
           mkdir _site
-          cp build-web/LastStand.html _site/index.html
-          cp build-web/LastStand.js _site/
-          cp build-web/LastStand.wasm _site/
-          cp build-web/LastStand.data _site/
-          cp build-web/manifest.webmanifest build-web/icon-192.png build-web/icon-512.png _site/
-          cp -r build-web/music _site/
+          cp build/web/LastStand.html _site/index.html
+          cp build/web/LastStand.js _site/
+          cp build/web/LastStand.wasm _site/
+          cp build/web/LastStand.data _site/
+          cp build/web/manifest.webmanifest build/web/icon-192.png build/web/icon-512.png _site/
+          cp -r build/web/music _site/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
 
   deploy:
-    needs: [build-and-test, web-build]
+    needs: [style, build-and-test, sanitize, tidy, web-build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:

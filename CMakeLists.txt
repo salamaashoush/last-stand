@@ -4,6 +4,16 @@ project(LastStand VERSION 1.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+option(BUILD_TESTING "Build unit tests" OFF)
+option(LASTSTAND_WERROR "Treat warnings in our own code as errors" OFF)
+
+# Warnings for our own targets, so the dependencies keep theirs.
+add_library(laststand_warnings INTERFACE)
+target_compile_options(laststand_warnings INTERFACE
+    -Wall -Wextra -Wpedantic $<$<BOOL:${LASTSTAND_WERROR}>:-Werror>
+)
 
 include(cmake/CPM.cmake)
 
@@ -15,6 +25,7 @@ CPMAddPackage(
     NAME raylib
     GITHUB_REPOSITORY raysan5/raylib
     GIT_TAG 6.2
+    SYSTEM YES
     OPTIONS "BUILD_EXAMPLES OFF" "BUILD_GAMES OFF"
 )
 
@@ -22,11 +33,10 @@ CPMAddPackage(
     NAME nlohmann_json
     GITHUB_REPOSITORY nlohmann/json
     VERSION 3.12.0
+    SYSTEM YES
 )
 
-file(GLOB_RECURSE SOURCES
-    src/*.cpp
-)
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
 add_executable(${PROJECT_NAME} ${SOURCES})
 
@@ -35,6 +45,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE src)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     raylib
     nlohmann_json::nlohmann_json
+    laststand_warnings
 )
 
 if(EMSCRIPTEN)
@@ -62,7 +73,7 @@ if(EMSCRIPTEN)
         list(APPEND WEB_PRELOADS "SHELL:--preload-file \"${CMAKE_SOURCE_DIR}/${asset}@${asset}\"")
     endforeach()
     target_compile_options(${PROJECT_NAME} PRIVATE
-        -Wall -Wextra -Wpedantic -fexperimental-library
+        -fexperimental-library
         $<$<CONFIG:Release>:-O3>
     )
     set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -98,9 +109,6 @@ else()
     if(UNIX AND NOT APPLE)
         target_link_libraries(${PROJECT_NAME} PRIVATE m pthread dl)
     endif()
-    target_compile_options(${PROJECT_NAME} PRIVATE
-        -Wall -Wextra -Wpedantic
-    )
     # Copy assets to build directory
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -108,7 +116,6 @@ else()
     )
 endif()
 
-option(BUILD_TESTING "Build unit tests" OFF)
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
     enable_testing()
     add_subdirectory(tests)

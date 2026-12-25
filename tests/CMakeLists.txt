@@ -2,9 +2,10 @@ CPMAddPackage(
     NAME Catch2
     GITHUB_REPOSITORY catchorg/Catch2
     VERSION 3.16.1
+    SYSTEM YES
 )
 
-file(GLOB TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/test_*.cpp)
+file(GLOB TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_*.cpp)
 
 add_executable(LastStandTests ${TEST_SOURCES})
 
@@ -18,6 +19,7 @@ target_include_directories(LastStandTests BEFORE PRIVATE
 target_link_libraries(LastStandTests PRIVATE
     Catch2::Catch2WithMain
     nlohmann_json::nlohmann_json
+    laststand_warnings
 )
 
 list(APPEND CMAKE_MODULE_PATH ${Catch2_SOURCE_DIR}/extras)

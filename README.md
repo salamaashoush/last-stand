@@ -99,17 +99,14 @@ Everything works with touch, mouse, or keyboard:
 
 ## Building
 
-Needs a C++26 compiler (Clang 18+, GCC 14+) and CMake 3.30+. raylib, nlohmann/json and Catch2 are
-fetched by CPM. On Linux, raylib also needs `libgl-dev libx11-dev libxrandr-dev libxinerama-dev
-libxcursor-dev libxi-dev`.
-
 ```bash
-make run        # debug build and run
-make release    # optimized build
-make test       # unit tests (52 Catch2 cases)
-make web        # browser build (needs emsdk; set EMSDK if it is not in ~/emsdk)
-make web-serve  # serve build-web on http://localhost:8080
+just setup      # checks your tools
+just run        # builds and starts the game
+just web-serve  # builds for the browser and serves it on http://localhost:8080
 ```
+
+`just` on its own lists every command. [CONTRIBUTING.md](CONTRIBUTING.md) has the prerequisites and
+how to send a change, and [AGENTS.md](AGENTS.md) how the code fits together.
 
 ## Development tools
 

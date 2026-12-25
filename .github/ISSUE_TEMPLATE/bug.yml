@@ -1,0 +1,20 @@
+name: Bug
+description: Something is broken or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you saw and what you expected. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Where
+      description: Stage, wave and difficulty, or the screen.
+  - type: input
+    attributes:
+      label: Device
+      description: For example Pixel 8 with Chrome, or macOS desktop build.
+    validations:
+      required: true
