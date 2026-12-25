@@ -131,7 +131,7 @@ void draw_card_face(Game& game, CardId id, Rectangle rr, int lvl) {
     draw_card_icon(game, id, {cx, art.y + art.height * 0.5f}, 62 * s);
     EndScissorMode();
     DrawRectangleLinesEx(art, 3 * s, INK);
-    ribbon(g, {cx, rr.y + 204 * s}, rr.width + 4 * s, 44 * s, evo ? Color{206, 96, 22, 255} : darken(face, 0.12f),
+    ribbon(g, {cx, rr.y + 204 * s}, rr.width - 6 * s, 44 * s, evo ? Color{206, 96, 22, 255} : darken(face, 0.12f),
            def.name, 24 * s, false);
     std::string_view d = def.desc;
     auto nl = d.find('\n');
@@ -207,7 +207,7 @@ void draw_relic_choice(Game& game) {
         plate(g, rr, mix(Color{22, 16, 34, 255}, def.color, 0.16f), focus ? brighten(def.color, 0.2f) : BRASS, 22,
               false);
         draw_relic(g, def.id, {c.x, rr.y + 112 * s + std::sin(game.time * 2.4f + fi(i)) * 6}, 74 * s, game.time);
-        ribbon(g, {c.x, rr.y + 224 * s}, rr.width + 4, 44 * s, darken(def.color, 0.38f), def.name, 24 * s, false);
+        ribbon(g, {c.x, rr.y + 224 * s}, rr.width - 6 * s, 44 * s, darken(def.color, 0.38f), def.name, 24 * s, false);
         std::string_view d = def.desc;
         auto nl = d.find('\n');
         text_fit(g, d.substr(0, nl), {c.x, rr.y + 286 * s}, 21 * s, rr.width - 30, WHITE, false);
@@ -475,7 +475,7 @@ void draw_build_menu(Game& game) {
         }
         if (slab_button(game, {r.x + 412, by, 120, 72}, Icon::Close,
                         compact(turret_refund(t.type, t.level, run.turret_cost_mult)), Color{168, 52, 52, 255}, true,
-                        KEY_X, 24)) {
+                        KEY_S, 24)) {
             sell_turret(game, slot);
             close();
             return;
@@ -513,33 +513,26 @@ void draw_pause(Game& game) {
     auto& meta = game.meta;
     DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, Color{8, 6, 20, 214});
     ribbon(g, {360, 150}, 380, 78, Color{58, 66, 112, 255}, "PAUSED", 52);
-    // What this run has become.
-    plate(g, {44, 224, 632, 300}, Color{34, 34, 50, 255});
-    build_tray(game, {360, 292}, 36, 98);
+    // What this run has become. The plate only grows a third row once there are relics to show.
+    bool relics = !run.relic_order.empty();
+    float ph = relics ? 306.0f : 228.0f, top = relics ? 224.0f : 262.0f;
+    plate(g, {44, top, 632, ph}, Color{34, 34, 50, 255});
+    build_tray(game, {360, top + 66}, 36, 98);
     for (size_t i = 0; i < run.relic_order.size(); ++i) {
-        Vec2 p{360 + (static_cast<float>(i) - static_cast<float>(run.relic_order.size() - 1) * 0.5f) * 74, 470};
+        Vec2 p{360 + (static_cast<float>(i) - static_cast<float>(run.relic_order.size() - 1) * 0.5f) * 74, top + 252};
         const auto& def = relic_def(run.relic_order[i]);
         draw_relic(g, def.id, p, 29, game.time);
         if (pointer_in(game, {p.x - 30, p.y - 30, 60, 60}))
             queue_tooltip(p + Vec2{0, -28}, def.name, def.desc, def.color);
     }
-    struct Stat {
-        Icon i;
-        std::string v;
-        Color c;
-    };
-    const Stat stats[] = {
+    const ChipSpec stats[] = {
         {Icon::Sword, compact(static_cast<long long>(squad_power_estimate(run))), {255, 150, 120, 255}},
         {Icon::Target,
          std::format("{:.0f}%", std::min(100.0f, (run.stats.crit_chance + formation_crit_bonus(run.formation)) * 100)),
          GILT},
         {Icon::Skull, compact(run.tally.kills), PARCH},
         {Icon::Flame, std::format("{}", run.tally.max_combo), {255, 140, 60, 255}}};
-    float x = 56;
-    for (const auto& s : stats) {
-        chip(g, {x, 566}, s.i, s.v, s.c, 27);
-        x += 156;
-    }
+    chip_row(g, {360, 572}, stats, 27, 26);
     if (medal_button(game, {360, 742}, 100, Icon::Play, Color{52, 160, 80, 255}, true, KEY_ENTER, true))
         game.paused = false;
     if (medal_button(game, {150, 742}, 62, Icon::Retry, Color{54, 112, 190, 255}, true, KEY_R)) {
@@ -569,7 +562,8 @@ void draw_pause(Game& game) {
                      game.sim_speed > 1.2f ? Color{214, 126, 38, 255} : Color{70, 84, 128, 255}, true, KEY_S,
                      game.sim_speed > 1.2f))
         cycle_sim_speed(game);
-    text(g, std::format("{:g}x", game.sim_speed), {490, 982}, 24, PARCH);
+    DrawRectangleRounded({460, 948, 60, 26}, 0.6f, 6, INK);
+    text(g, std::format("{:g}x", game.sim_speed), {490, 962}, 20, PARCH);
     if (IsKeyPressed(KEY_M)) toggle_mute_all(game);
 }
 
@@ -603,7 +597,7 @@ void draw_wave_track(Game& game) {
     } else if (run.phase == WavePhase::Intro) {
         progress = 0.0f;
     }
-    constexpr float X0 = 214, X1 = 518, Y = 40;
+    constexpr float X0 = 210, X1 = 514, Y = 44;
     float step = (X1 - X0) / 9.0f;
     float done = X0 + (fi(d.wave - 1) - 0.5f + progress * 0.98f) * step;
     line({X0, Y}, {X1, Y}, 13, INK);
@@ -646,7 +640,7 @@ void draw_wave_track(Game& game) {
 void draw_boss_bar(Game& game) {
     const auto& run = *game.run;
     const auto& g = game.gfx;
-    static float ghost = 1.0f;
+    static float ghost = -1.0f;
     const Enemy* boss = nullptr;
     for (const auto& e : run.enemies) {
         if (!e.dead && e.type == EnemyType::Boss && !e.is_clone && !e.entering) {
@@ -655,13 +649,13 @@ void draw_boss_bar(Game& game) {
         }
     }
     if (!boss) {
-        ghost = 1.0f;
+        ghost = -1.0f;
         return;
     }
     const Enemy& e = *boss;
     const BossGenome& b = e.mini_boss ? run.mini_boss : run.boss;
     float k = e.hp / std::max(1.0f, e.max_hp);
-    ghost = std::max(k, ghost - GetFrameTime() * 0.25f);
+    ghost = ghost < 0.0f ? k : std::max(k, ghost - GetFrameTime() * 0.25f);
     float y = 134;
     bool broken = e.broken_t > 0.0f, window = e.telegraph_t > 0.0f;
     Vec2 face{74, y + 8};
@@ -684,9 +678,9 @@ void draw_boss_bar(Game& game) {
         DrawRectangleRec({114, y + 2, w, 3}, Color{230, 250, 255, 255});
     }
     float pulse = 0.5f + 0.5f * std::sin(game.time * 20.0f);
-    gauge(g, {122, y + 27, 420, 14}, broken ? e.broken_t / (e.mini_boss ? 3.2f : 4.2f) : e.poise / e.poise_max,
+    gauge(g, {122, y + 27, 508, 14}, broken ? e.broken_t / (e.mini_boss ? 3.2f : 4.2f) : e.poise / e.poise_max,
           broken ? mix(GILT, WHITE, pulse) : mix(Color{255, 164, 40, 255}, WHITE, window ? pulse * 0.7f : 0.0f));
-    icon(g, broken ? Icon::Sword : Icon::Hammer, {562, y + 34}, window || broken ? 17 + 3 * pulse : 14,
+    icon(g, broken ? Icon::Sword : Icon::Hammer, {654, y + 34}, window || broken ? 17 + 3 * pulse : 14,
          broken   ? GILT
          : window ? WHITE
                   : Color{255, 186, 84, 255});
@@ -754,7 +748,7 @@ bool hero_button(Game& game, Vec2 c, Kid who, float charge, bool active, int lev
         for (int k = 0; k < level - 1; ++k) disc(g, c + Vec2{(fi(k) - fi(level - 2) * 0.5f) * 10, r}, 5.4f, INK);
         for (int k = 0; k < level - 1; ++k) disc(g, c + Vec2{(fi(k) - fi(level - 2) * 0.5f) * 10, r}, 3.8f, GILT);
     }
-    key_hint(game, {c.x + 26, c.y - 32}, key);
+    key_hint(game, {c.x - 27, c.y - 32}, key);
     return ready && !run.picking && !game.paused && hit(game, {c.x - r, c.y - r, r * 2, r * 2});
 }
 
@@ -800,22 +794,23 @@ void draw_command_bar(Game& game) {
     if (pointer_in(game, {238, CY - 32, 64, 64}))
         queue_tooltip({270, CY - 32}, formation_name(run.formation), formation_blurb(run.formation), fc);
     int cost = repair_cost(run);
-    if (medal_button(game, {344, CY - 7}, 29, Icon::Hammer, Color{54, 144, 84, 255},
+    if (medal_button(game, {344, CY}, 32, Icon::Hammer, Color{54, 144, 84, 255},
                      live && run.coins >= cost && wall < 1.0f, KEY_R))
         repair_wall(game);
+    DrawRectangleRounded({320, CY + 21, 48, 20}, 0.6f, 6, INK);
     text(g, std::format("{}", cost), {344, CY + 32}, 18, run.coins >= cost ? GILT : Color{200, 110, 100, 255});
 
-    if (hero_button(game, {426, CY}, Kid::Ali, run.ali_charge, run.ali_t >= 0, run.hero_lv[0],
+    if (hero_button(game, {425, CY}, Kid::Ali, run.ali_charge, run.ali_t >= 0, run.hero_lv[0],
                     Color{255, 122, 178, 255}, KEY_Q))
         trigger_ali(game);
-    if (hero_button(game, {514, CY}, Kid::Salama, run.salama_charge, run.salama_t >= 0, run.hero_lv[1],
+    if (hero_button(game, {511, CY}, Kid::Salama, run.salama_charge, run.salama_t >= 0, run.hero_lv[1],
                     Color{86, 156, 255, 255}, KEY_W))
         trigger_salama(game);
-    if (hero_button(game, {602, CY}, Kid::Omar, run.frenzy_t > 0 ? run.frenzy_t / 6.0f : run.rage, run.frenzy_t > 0,
+    if (hero_button(game, {597, CY}, Kid::Omar, run.frenzy_t > 0 ? run.frenzy_t / 6.0f : run.rage, run.frenzy_t > 0,
                     run.hero_lv[2], Color{255, 158, 42, 255}, KEY_E))
         trigger_frenzy(game);
 
-    Vec2 ab{682, CY};
+    Vec2 ab{680, CY};
     float cd = std::clamp(run.airstrike_cd / run.stats.airstrike_cooldown(), 0.0f, 1.0f);
     bool ready = run.airstrike_cd <= 0.0f && run.plane_t < 0.0f;
     medal(g, ab, 32, ready ? Color{206, 62, 44, 255} : Color{66, 62, 76, 255}, BRASS, ready, game.time);
@@ -850,15 +845,15 @@ void render_hud(Game& game) {
     }
 
     DrawRectangleGradientV(0, 0, VIRTUAL_W, 130, Color{8, 6, 18, 225}, Color{8, 6, 18, 0});
-    chip(g, {12, 38}, Icon::Coin, compact(run.coins), GILT, 29);
-    if (run.gems_found > 0) chip(g, {12, 82}, Icon::Gem, compact(run.gems_found), GEM, 21);
+    chip(g, {12, 44}, Icon::Coin, compact(run.coins), GILT, 29);
+    if (run.gems_found > 0) chip(g, {12, 90}, Icon::Gem, compact(run.gems_found), GEM, 21);
     draw_wave_track(game);
     if (!run.picking) {
         bool fast = game.sim_speed > 1.25f;
-        if (medal_button(game, {600, 42}, 30, Icon::Fast, fast ? Color{214, 126, 38, 255} : Color{62, 70, 108, 255},
+        if (medal_button(game, {598, 44}, 32, Icon::Fast, fast ? Color{214, 126, 38, 255} : Color{62, 70, 108, 255},
                          true, 0, fast))
             cycle_sim_speed(game);
-        if (medal_button(game, {676, 42}, 34, Icon::Pause, Color{62, 70, 108, 255})) game.paused = true;
+        if (medal_button(game, {674, 44}, 32, Icon::Pause, Color{62, 70, 108, 255})) game.paused = true;
     }
     if (run.combo >= 10) {
         float k = std::clamp(run.combo_timer / 2.4f, 0.0f, 1.0f);
@@ -914,7 +909,11 @@ void render_hud(Game& game) {
             if (out > 0.4f)
                 ribbon(g, {360, y}, 520 * std::min(1.0f, in), 74, darken(run.banner.color, 0.52f), run.banner.title,
                        42);
-            if (in > 0.9f) text_fit(g, run.banner.subtitle, {360, y + 62}, 23, 600, with_alpha(WHITE, out));
+            if (in > 0.9f && !run.banner.subtitle.empty()) {
+                float w = std::min(600.0f, text_width(g, run.banner.subtitle, 23)) + 44.0f;
+                DrawRectangleRounded({360 - w * 0.5f, y + 48, w, 36}, 0.5f, 8, with_alpha(INK, 0.82f * out));
+                text_fit(g, run.banner.subtitle, {360, y + 67}, 23, 600, with_alpha(WHITE, out));
+            }
         }
     }
     if (run.hint_timer > 0.0f && live) {

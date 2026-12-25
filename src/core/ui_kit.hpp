@@ -1,6 +1,7 @@
 #pragma once
 #include "core/gfx.hpp"
 #include <raylib.h>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -72,12 +73,22 @@ void icon(const Gfx& g, Icon i, Vec2 c, float r, Color tint, float time = 0.0f);
 
 // Cut-corner forged plate with a brass rim and rivets; the surface every panel is made of.
 void plate(const Gfx& g, Rectangle r, Color fill = STEEL, Color rim = BRASS, float cut = 16.0f, bool rivets = true);
-void ribbon(const Gfx& g, Vec2 c, float w, float h, Color cloth, std::string_view label, float size, bool tails = true);
+// A title nameplate. With `ends` off it is the plain band that crosses a card.
+void ribbon(const Gfx& g, Vec2 c, float w, float h, Color cloth, std::string_view label, float size, bool ends = true);
 // A gauge with a glassy fill, set into a metal groove.
 void gauge(const Gfx& g, Rectangle r, float k, Color fill, float ghost = -1.0f);
 void medal(const Gfx& g, Vec2 c, float r, Color face, Color rim = BRASS, bool lit = false, float time = 0.0f);
 void chip(const Gfx& g, Vec2 left, Icon i, std::string_view value, Color tint, float size = 28.0f);
 float chip_width(const Gfx& g, std::string_view value, float size = 28.0f);
+struct ChipSpec {
+    Icon i;
+    std::string value;
+    Color tint;
+};
+// A row of chips centred as a group, with even gaps whatever their widths.
+void chip_row(const Gfx& g, Vec2 c, std::span<const ChipSpec> chips, float size, float gap);
+// Left-aligned text that shrinks to fit.
+void text_left(const Gfx& g, std::string_view s, Vec2 p, float size, float max_width, Color c, bool outline = true);
 void pips(const Gfx& g, Vec2 c, int filled, int total, float r, Color on);
 void stars(const Gfx& g, Vec2 c, int filled, float r, float gap);
 void alert(const Gfx& g, Vec2 c, int n, float time);

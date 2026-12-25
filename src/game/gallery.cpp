@@ -1,6 +1,8 @@
 #include "core/game.hpp"
+#include "core/ui_kit.hpp"
 #include "game/formation.hpp"
 #include "game/kids.hpp"
+#include "game/relic_art.hpp"
 #include "game/render.hpp"
 #include "game/render_parts.hpp"
 #include "game/sim.hpp"
@@ -599,13 +601,75 @@ void prepare_stage_sheet(Game& game, int stage) {
     for (int i = 0; i < 26; ++i) gallery_step_full(game, 1.0f / 60.0f);
 }
 
+// Every icon at the sizes the game uses, on a dark and a light ground.
+void page_icons(Game& game) {
+    backdrop("UI KIT: ICONS");
+    int n = static_cast<int>(Icon::Close) + 1;
+    for (int k = 1; k < n; ++k) {
+        int i = k - 1;
+        float x = 62.0f + static_cast<float>(i % 6) * 119.0f, y = 116.0f + static_cast<float>(i / 6) * 146.0f;
+        DrawRectangleRec({x - 54, y - 50, 108, 96}, ui::STEEL);
+        DrawRectangleRec({x - 54, y + 46, 108, 40}, ui::PARCH);
+        DrawRectangleLinesEx({x - 34, y - 34, 68, 68}, 1, GUIDE);
+        ui::icon(game.gfx, static_cast<Icon>(k), {x, y}, 34, WHITE, game.time);
+        ui::icon(game.gfx, static_cast<Icon>(k), {x - 30, y + 66}, 16, ui::BRASS_LO, game.time);
+        ui::icon(game.gfx, static_cast<Icon>(k), {x + 4, y + 66}, 11, ui::BRASS_LO, game.time);
+        text(game.gfx, std::format("{}", k), {x + 40, y + 66}, 15, ui::BRASS_LO, Align::Center, false);
+    }
+}
+
+// Every widget in every state it can be in.
+void page_widgets(Game& game) {
+    using namespace ui;
+    const auto& g = game.gfx;
+    backdrop("UI KIT: WIDGETS");
+    ribbon(g, {180, 96}, 260, 60, Color{58, 66, 112, 255}, "NAMEPLATE", 38);
+    ribbon(g, {540, 96}, 260, 44, Color{162, 40, 48, 255}, "CARD BAND", 26, false);
+    plate(g, {20, 150, 210, 130});
+    plate(g, {250, 150, 210, 130}, Color{58, 40, 30, 255}, GILT, 24);
+    plate(g, {480, 150, 100, 130}, STEEL, BRASS, 16, false);
+    plate(g, {600, 150, 100, 50}, STEEL, BRASS, 10, false);
+    float ks[] = {0.0f, 0.02f, 0.5f, 0.97f, 1.0f};
+    for (int k = 0; k < 5; ++k) {
+        gauge(g, {30, 310.0f + static_cast<float>(k) * 48, 320, 28}, ks[k], Color{86, 200, 96, 255}, ks[k] + 0.15f);
+        gauge(g, {390, 317.0f + static_cast<float>(k) * 48, 300, 14}, ks[k], GILT);
+    }
+    for (int k = 0; k < 4; ++k) {
+        float x = 80.0f + static_cast<float>(k) * 180.0f;
+        medal_button(game, {x, 610}, 50, Icon::Play, Color{52, 160, 80, 255}, k != 1, 0, k == 2);
+        medal(g, {x + 84, 610}, 22, Color{70, 52, 128, 255}, BRASS, k == 3, game.time);
+        text(g, "9", {x + 84, 611}, 22, WHITE);
+    }
+    slab_button(game, {20, 690, 210, 76}, Icon::Coin, "1250", Color{56, 158, 78, 255});
+    slab_button(game, {250, 690, 210, 76}, Icon::Gem, "80", Color{56, 158, 78, 255}, false);
+    slab_button(game, {480, 690, 100, 76}, Icon::Close, "", Color{168, 52, 52, 255});
+    slab_button(game, {600, 690, 100, 76}, Icon::None, "OK", Color{54, 112, 190, 255});
+    slab_button(game, {20, 796, 440, 76}, Icon::Sword, "A LABEL TOO LONG FOR IT", Color{176, 92, 28, 255});
+    float x = 20;
+    for (float size : {17.0f, 21.0f, 27.0f, 34.0f}) {
+        chip(g, {x, 920}, Icon::Coin, "1250", GILT, size);
+        x += chip_width(g, "1250", size) + 18;
+    }
+    x = 20;
+    for (const char* v : {"0", "12.4K", "9"}) {
+        chip(g, {x, 980}, Icon::Gem, v, GEM, 28);
+        x += chip_width(g, v, 28) + 18;
+    }
+    for (int k = 0; k <= 5; ++k) pips(g, {80.0f + static_cast<float>(k) * 112.0f, 1040}, k, 5, 7, GILT);
+    for (int k = 0; k <= 3; ++k) stars(g, {100.0f + static_cast<float>(k) * 170.0f, 1090}, k, 18, 42);
+    for (int k = 0; k < 4; ++k) alert(g, {80.0f + static_cast<float>(k) * 60.0f, 1160}, k == 3 ? 14 : k + 1, game.time);
+    for (int k = 0; k < 5; ++k)
+        draw_relic(g, static_cast<RelicId>(k), {380.0f + static_cast<float>(k) * 72.0f, 1160}, 30, game.time);
+}
+
 int gallery_page_count() {
-    return 27 + MAX_STAGE + 10;
+    return 27 + MAX_STAGE + 12;
 }
 
 // Everything that renders into an offscreen target (ground textures, decals) happens here,
 // before the caller binds the canvas, because raylib texture modes cannot nest.
 void gallery_prepare(Game& game, int page) {
+    if (page >= 57) return;
     game.meta.last_daily_day = today_index();
     if (page == 47) {
         prepare_stage_sheet(game, 7);
@@ -883,6 +947,14 @@ void gallery_prepare(Game& game, int page) {
 }
 
 void render_gallery(Game& game, int page) {
+    if (page == 57) {
+        page_icons(game);
+        return;
+    }
+    if (page == 58) {
+        page_widgets(game);
+        return;
+    }
     if (page == 48) {
         g_menu.render(game);
         return;

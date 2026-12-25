@@ -116,8 +116,8 @@ inline EnemyStats base_stats(EnemyType t) {
 inline float stage_hp_mult(int stage) {
     if (stage <= 1) return 1.6f;
     if (stage == 2) return 3.0f;
-    if (stage <= 10) return 5.0f * std::pow(1.34f, static_cast<float>(stage - 3));
-    float s10 = 5.0f * std::pow(1.34f, 7.0f);
+    if (stage <= 10) return 5.5f * std::pow(1.34f, static_cast<float>(stage - 3));
+    float s10 = 5.5f * std::pow(1.34f, 7.0f);
     return s10 * std::pow(1.29f, static_cast<float>(stage - 10));
 }
 

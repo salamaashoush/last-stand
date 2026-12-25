@@ -263,7 +263,7 @@ bool paint_next_thumb(Game& game) {
 }
 
 // Dark war-room backing for the screens behind the dock.
-void war_room(const Gfx& g, Color tint, float time) {
+void war_room(const Gfx& g, Color tint, float time, bool torches = true) {
     ClearBackground(Color{20, 17, 30, 255});
     for (int row = 0; row < 12; ++row)
         for (int k = 0; k < 5; ++k) {
@@ -273,6 +273,7 @@ void war_room(const Gfx& g, Color tint, float time) {
         }
     glow(g, {360, 420}, 620, with_alpha(tint, 0.30f));
     for (float x : {34.0f, 686.0f}) {
+        if (!torches) break;
         glow(g, {x, 300}, 150 + 10 * std::sin(time * 9 + x), Color{255, 150, 50, 70});
         icon(g, Icon::Flame, {x, 292}, 20, Color{255, 130, 40, 255}, time);
         fill_quad({x - 11, 312}, {x + 11, 312}, {x + 5, 350}, {x - 5, 350}, BRASS_LO);
@@ -296,9 +297,9 @@ void top_bar(Game& game) {
     if (pointer_in(game, {10, 12, 84, 84}))
         queue_tooltip({110, 90}, rank_title(m.rank), std::format("{} / {} XP", m.rank_xp, rank_xp_needed(m.rank)),
                       GILT);
-    chip(g, {104, 48}, Icon::Star, std::format("{}", m.total_stars()), GILT, 28);
+    chip(g, {104, 54}, Icon::Star, std::format("{}", m.total_stars()), GILT, 28);
     std::string gems = compact(m.gems);
-    chip(g, {VIRTUAL_W - 14 - chip_width(g, gems, 30), 48}, Icon::Gem, gems, GEM, 30);
+    chip(g, {VIRTUAL_W - 14 - chip_width(g, gems, 28), 54}, Icon::Gem, gems, GEM, 28);
 }
 
 struct DockEntry {
@@ -327,15 +328,15 @@ void dock(Game& game, int active) {
     for (int k = 0; k < 5; ++k) {
         const auto& d = DOCK[static_cast<size_t>(k)];
         bool on = k == active;
-        Vec2 c{72 + fi(k) * 144, on ? 1206.0f : 1226.0f};
-        if (on) glow(g, c, 92, with_alpha(d.face, 0.7f));
-        if (medal_button(game, c, on ? 50.0f : 37.0f, d.i, on ? d.face : darken(d.face, 0.34f), true, on ? 0 : d.key) &&
+        Vec2 c{72 + fi(k) * 144, on ? 1217.0f : 1230.0f};
+        if (on) glow(g, c, 80, with_alpha(d.face, 0.7f));
+        if (medal_button(game, c, on ? 42.0f : 36.0f, d.i, on ? d.face : darken(d.face, 0.34f), true, on ? 0 : d.key) &&
             !on) {
             game.screen_tab = d.tab;
             game.states.request(d.state);
         }
-        if (on) text(g, d.name, {c.x, 1268}, 17, BRASS_HI);
-        alert(g, c + Vec2{on ? 36.0f : 27.0f, on ? -34.0f : -26.0f}, alerts[k], game.time);
+        if (on) text(g, d.name, {c.x, 1269}, 16, BRASS_HI);
+        alert(g, c + Vec2{on ? 31.0f : 27.0f, on ? -28.0f : -26.0f}, alerts[k], game.time);
     }
 }
 
@@ -385,7 +386,7 @@ Vec2 map_node(int stage, float scroll) {
     return {350 + std::sin(i * 1.18f + 0.5f) * 196, 560 - i * 178 + scroll};
 }
 float map_scroll_for(int stage) {
-    return fi(stage - 1) * 178 - 70;
+    return fi(stage - 1) * 178 - 108;
 }
 
 void parchment(Game& game, float scroll) {
@@ -514,6 +515,7 @@ void MenuState::render(Game& game) {
             for (int k = 0; k < 8; ++k) {
                 float a = game.time * 0.8f + fi(k) * PI / 4;
                 Vec2 d{std::cos(a), std::sin(a)}, n{-d.y, d.x};
+                if (d.y > 0.5f) continue; // the stars sit there
                 fill_tri(p + d * (r + 9) + n * 8.0f, p + d * (r + 9) - n * 8.0f, p + d * (r + 24), GILT);
             }
         }
@@ -533,7 +535,7 @@ void MenuState::render(Game& game) {
         if (!open) {
             icon(g, Icon::Lock, p + Vec2{0, -4}, r * 0.36f, Color{232, 220, 196, 255});
         } else {
-            stars(g, p + Vec2{0, r + 6}, meta.stars[static_cast<size_t>(s)], 13, 31);
+            stars(g, p + Vec2{0, r + 21}, meta.stars[static_cast<size_t>(s)], 13, 31);
             if (int o = meta.best_oaths[static_cast<size_t>(s)]; o > 0) {
                 icon(g, Icon::Seal, p + Vec2{r * 0.76f, -r * 0.66f}, 17, Color{216, 54, 58, 255});
                 text(g, std::format("{}", o), p + Vec2{r * 0.76f, -r * 0.66f}, 17, WHITE);
@@ -604,14 +606,14 @@ void MenuState::render(Game& game) {
     plate(g, {12, 868, 696, 306}, Color{44, 38, 56, 255}, BRASS, 24);
     ribbon(g, {360, 870}, 470, 54, darken(th.accent, 0.52f), th.name, 32);
 
-    Vec2 bp{116, 1000};
+    Vec2 bp{114, 1002};
     medal(g, bp, 78, darken(boss.body, 0.42f), BRASS);
     begin_scissor(bp.x - 58, bp.y - 60, 116, 118);
     draw_boss(g, boss, th.biome, bp + Vec2{0, 8}, 38, game.time * 2, 0, false, game.time, 0);
     EndScissorMode();
-    text_fit(g, boss.name, {bp.x, 1094}, 19, 186, Color{255, 190, 160, 255});
+    text_fit(g, boss.name, {bp.x, 1099}, 19, 184, Color{255, 190, 160, 255});
     for (int k = 0; k < boss.power_count; ++k)
-        disc(g, {bp.x + (fi(k) - fi(boss.power_count - 1) * 0.5f) * 21, 1122}, 7,
+        disc(g, {bp.x + (fi(k) - fi(boss.power_count - 1) * 0.5f) * 21, 1126}, 7,
              boss_power_color(boss.powers[static_cast<size_t>(k)]));
     if (pointer_in(game, {bp.x - 78, bp.y - 78, 156, 156})) {
         std::string body = "MOVE TO LEARN: " + std::string(boss_signature(boss.shape).name);
@@ -620,18 +622,21 @@ void MenuState::render(Game& game) {
         queue_tooltip({bp.x + 60, bp.y - 70}, boss.name, body, boss.accent);
     }
 
+    // Three rows once oaths are open, two taller ones before; FIGHT always ends level with the last.
+    bool three = meta.oaths_unlocked();
+    float row1 = three ? 944.0f : 972.0f, tile_y = three ? 988.0f : 1030.0f, tile_h = three ? 60.0f : 84.0f;
     // What waits there and what it pays the first time.
-    Vec2 hp{252, 948};
-    disc(g, hp, 33, INK);
-    disc(g, hp, 30, Color{28, 26, 42, 255});
+    Vec2 hp{251, row1};
+    disc(g, hp, 31, INK);
+    disc(g, hp, 28, Color{28, 26, 42, 255});
     draw_hazard_icon(g, th.hazard, th.stage_twist, hp, 20, game.time);
     if (pointer_in(game, {hp.x - 32, hp.y - 32, 64, 64}))
         queue_tooltip(hp + Vec2{0, -30}, hz.name, hz.short_desc, hz.accent);
     StageReward rw = stage_clear_reward(selected_stage_);
     bool first = meta.stars[static_cast<size_t>(selected_stage_)] == 0;
-    float rx = 330;
+    float rx = 331;
     auto prize = [&](auto&& paint) {
-        Vec2 p{rx, 948};
+        Vec2 p{rx, row1};
         disc(g, p, 31, INK);
         disc(g, p, 28, first ? Color{86, 66, 30, 255} : Color{44, 42, 54, 255});
         paint(p);
@@ -639,7 +644,7 @@ void MenuState::render(Game& game) {
             disc(g, p, 28, Color{14, 12, 22, 150});
             icon(g, Icon::Check, p, 15, Color{130, 240, 150, 255});
         }
-        rx += 68;
+        rx += 70;
     };
     if (rw.turret != TurretType::None)
         prize([&](Vec2 p) {
@@ -655,19 +660,19 @@ void MenuState::render(Game& game) {
     if (rw.new_slot > 0) prize([&](Vec2 p) { icon(g, Icon::Squad, p, 17, Color{150, 220, 255, 255}); });
     if (rw.free_upgrade) prize([&](Vec2 p) { icon(g, Icon::Star, p, 17, GILT); });
     if (rw.bonus_gems > 0) prize([&](Vec2 p) { icon(g, Icon::Gem, p, 16, GEM); });
-    if (pointer_in(game, {300, 916, rx - 330, 64}))
-        queue_tooltip({400, 916}, first ? "FIRST CLEAR" : "CLAIMED", stage_reward_preview(selected_stage_), GILT);
+    if (pointer_in(game, {300, row1 - 32, rx - 331, 64}))
+        queue_tooltip({400, row1 - 32}, first ? "FIRST CLEAR" : "CLAIMED", stage_reward_preview(selected_stage_), GILT);
 
     // One, two or three skulls.
     for (int k = 0; k < 3; ++k) {
         auto dm = static_cast<DifficultyMode>(k);
         bool on = meta.difficulty == dm;
-        Rectangle r{216 + fi(k) * 80, 1002, 72, 58};
+        Rectangle r{220 + fi(k) * 78, tile_y, 70, tile_h};
         Color dc = difficulty_color(dm);
         DrawRectangleRounded({r.x - 3, r.y - 3, r.width + 6, r.height + 6}, 0.3f, 5, on ? GILT : INK);
         DrawRectangleRounded(r, 0.3f, 5, on ? darken(dc, 0.42f) : Color{36, 32, 48, 255});
         for (int q = 0; q <= k; ++q)
-            icon(g, Icon::Skull, {r.x + 36 + (fi(q) - fi(k) * 0.5f) * 21, r.y + 30}, k == 0 ? 15.0f : 11.5f,
+            icon(g, Icon::Skull, {r.x + 35 + (fi(q) - fi(k) * 0.5f) * 20, r.y + tile_h * 0.5f}, k == 0 ? 15.0f : 11.5f,
                  on ? WHITE : Color{136, 128, 152, 255});
         if (hit(game, r)) {
             meta.difficulty = dm;
@@ -678,14 +683,17 @@ void MenuState::render(Game& game) {
     }
     if (meta.oaths_unlocked()) {
         int n = oath_count(meta.sworn);
-        if (medal_button(game, {262, 1116}, 36, Icon::Seal, n ? Color{186, 40, 48, 255} : Color{84, 62, 76, 255}, true,
+        if (medal_button(game, {256, 1100}, 34, Icon::Seal, n ? Color{186, 40, 48, 255} : Color{84, 62, 76, 255}, true,
                          keys * KEY_O, n > 0))
             oaths_open_ = true;
-        if (n) text(g, std::format("+{}%", oath_bonus_percent(meta.sworn)), {330, 1117}, 25, Color{255, 170, 120, 255});
+        if (n)
+            text(g, std::format("+{}%", oath_bonus_percent(meta.sworn)), {304, 1101}, 27, Color{255, 170, 120, 255},
+                 Align::Left);
     }
     float pulse = 1.0f + 0.02f * std::sin(game.time * 5);
-    Rectangle play{566 - 110 * pulse, 1062 - 64 * pulse, 220 * pulse, 128 * pulse};
-    glow(g, {566, 1066}, 170, Color{90, 255, 120, 60});
+    Vec2 pc{570, three ? 1062.0f : 1044.0f};
+    Rectangle play{pc.x - 112 * pulse, pc.y - 70 * pulse, 224 * pulse, 140 * pulse};
+    glow(g, pc, 170, Color{90, 255, 120, 60});
     if (slab_button(game, play, Icon::Sword, "FIGHT", Color{48, 166, 76, 255}, true, keys * KEY_ENTER, 46)) {
         game.request = {selected_stage_, false, meta.difficulty, meta.oaths_unlocked() ? meta.sworn : 0u};
         game.states.request(GameStateId::Playing);
@@ -723,14 +731,14 @@ void MenuState::render(Game& game) {
             daily_open_ = false;
         }
     } else if (oaths_open_) {
-        plate(g, {30, 176, 660, 950}, Color{54, 26, 34, 255}, Color{196, 80, 60, 255}, 26);
-        ribbon(g, {360, 182}, 320, 70, Color{150, 28, 36, 255}, "OATHS", 48);
+        plate(g, {30, 200, 660, 840}, Color{54, 26, 34, 255}, Color{196, 80, 60, 255}, 26);
+        ribbon(g, {360, 206}, 320, 70, Color{150, 28, 36, 255}, "OATHS", 48);
         static constexpr std::array<Icon, OATH_COUNT> marks{Icon::Shield, Icon::Fast,  Icon::Lock,  Icon::Hammer,
                                                             Icon::Crown,  Icon::Close, Icon::Skull, Icon::Turret};
         for (int k = 0; k < OATH_COUNT; ++k) {
             const auto& o = OATH_DEFS[static_cast<size_t>(k)];
             bool on = has_oath(meta.sworn, o.id);
-            Vec2 p{122 + fi(k % 4) * 159, 380 + fi(k / 4) * 270};
+            Vec2 p{126 + fi(k % 4) * 156, 344 + fi(k / 4) * 208};
             if (medal_button(game, p, 62, marks[static_cast<size_t>(k)],
                              on ? Color{196, 40, 46, 255} : Color{70, 50, 62, 255}, true, 0, on)) {
                 meta.sworn = toggle_oath(meta.sworn, o.id);
@@ -740,13 +748,13 @@ void MenuState::render(Game& game) {
             if (pointer_in(game, {p.x - 70, p.y - 70, 140, 170})) oath_shown_ = k;
         }
         const auto& told = OATH_DEFS[static_cast<size_t>(oath_shown_)];
-        text(g, told.name, {360, 812}, 30, Color{255, 190, 160, 255});
-        text_fit(g, told.desc, {360, 850}, 25, 580, WHITE, false);
+        text(g, told.name, {360, 716}, 30, Color{255, 190, 160, 255});
+        text_fit(g, told.desc, {360, 754}, 25, 580, WHITE, false);
         for (int k = 0; k < oath_count(meta.sworn); ++k)
-            icon(g, Icon::Skull, {360 + (fi(k) - fi(oath_count(meta.sworn) - 1) * 0.5f) * 46, 900}, 18,
+            icon(g, Icon::Skull, {360 + (fi(k) - fi(oath_count(meta.sworn) - 1) * 0.5f) * 46, 804}, 18,
                  Color{255, 120, 90, 255});
-        text(g, std::format("+{}%", oath_bonus_percent(meta.sworn)), {360, 960}, 60, GILT);
-        if (medal_button(game, {360, 1064}, 48, Icon::Check, Color{48, 160, 76, 255}, true, KEY_ENTER) ||
+        text(g, std::format("+{}%", oath_bonus_percent(meta.sworn)), {360, 866}, 60, GILT);
+        if (medal_button(game, {360, 960}, 48, Icon::Check, Color{48, 160, 76, 255}, true, KEY_ENTER) ||
             IsKeyPressed(KEY_ESCAPE))
             oaths_open_ = false;
     } else {
@@ -923,22 +931,12 @@ void ResultsState::render(Game& game) {
 
     // Trophies of the fight, no captions needed.
     const auto& t = r.tally;
-    struct Cell {
-        Icon i;
-        std::string v;
-        Color c;
-    };
-    const Cell cells[] = {{Icon::Skull, compact(t.kills), PARCH},
-                          {Icon::Flame, std::format("{}", t.max_combo), {255, 140, 60, 255}},
-                          {Icon::Squad, std::format("{}", t.max_soldiers), {150, 220, 255, 255}},
-                          {Icon::Hammer, std::format("{}", t.breaks), {255, 186, 84, 255}}};
-    for (int k = 0; k < 4; ++k) {
-        float a = std::clamp((t_ - 0.3f - fi(k) * 0.1f) * 5.0f, 0.0f, 1.0f);
-        if (a <= 0) continue;
-        const auto& c = cells[k];
-        float w = chip_width(g, c.v, 27);
-        chip(g, {100 + fi(k) * 174 - w * 0.5f, 482 + (1 - a) * 30}, c.i, c.v, c.c, 27);
-    }
+    const ChipSpec cells[] = {{Icon::Skull, compact(t.kills), PARCH},
+                              {Icon::Flame, std::format("{}", t.max_combo), {255, 140, 60, 255}},
+                              {Icon::Squad, std::format("{}", t.max_soldiers), {150, 220, 255, 255}},
+                              {Icon::Hammer, std::format("{}", t.breaks), {255, 186, 84, 255}}};
+    float cells_in = std::clamp((t_ - 0.3f) * 4.0f, 0.0f, 1.0f);
+    if (cells_in > 0.0f) chip_row(g, {360, 484 + (1 - cells_in) * 30}, cells, 27, 26);
 
     plate(g, {30, 524, 660, 104}, Color{40, 38, 58, 255}, BRASS, 20, false);
     float gp = t_ > 0.8f && gems_shown_ < static_cast<float>(r.gems) ? 1.0f + 0.08f * std::sin(t_ * 40) : 1.0f;
@@ -968,7 +966,9 @@ void ResultsState::render(Game& game) {
     if (!r.chest.empty()) {
         float open = std::clamp((t_ - 2.1f) * 3.0f, 0.0f, 1.0f);
         plate(g, {30, y, 660, 168}, Color{58, 40, 30, 255}, GILT, 20, false);
-        draw_chest(g, {142, y + 96}, 76, open, game.time);
+        begin_scissor(40, y + 10, 640, 148);
+        draw_chest(g, {142, y + 98}, 72, open, game.time);
+        EndScissorMode();
         float cw = 420.0f / fi(static_cast<int>(r.chest.size()));
         for (size_t i = 0; i < r.chest.size(); ++i) {
             float a = std::clamp((t_ - 2.3f - static_cast<float>(i) * 0.25f) * 4.0f, 0.0f, 1.0f);
@@ -1114,8 +1114,8 @@ void ArmoryState::render_tree(Game& game) {
         {{CX[0] - 58, 926}, Branch::Assault, static_cast<int>(MetaId::Firepower)},
         {{CX[0] + 58, 926}, Branch::Assault, static_cast<int>(MetaId::RateOfFire)},
         {{CX[1] - 58, 926}, Branch::Bastion, static_cast<int>(MetaId::Fortress)},
-        {{CX[2] - 78, 742}, Branch::Command, static_cast<int>(MetaId::WarChest)},
-        {{CX[2] + 78, 742}, Branch::Command, static_cast<int>(MetaId::Lucky)},
+        {{CX[2] - 67, 728}, Branch::Command, static_cast<int>(MetaId::WarChest)},
+        {{CX[2] + 67, 728}, Branch::Command, static_cast<int>(MetaId::Lucky)},
         {{CX[1] + 58, 926}, Branch::Bastion, static_cast<int>(MetaId::TurretTech)},
         {{CX[2] + 58, 926}, Branch::Command, static_cast<int>(MetaId::Commander)},
     }};
@@ -1139,7 +1139,7 @@ void ArmoryState::render_tree(Game& game) {
         glow(g, a + (b - a) * u, 22, with_alpha(brighten(c, 0.5f), 0.9f));
     };
     for (const auto& n : stat_nodes) {
-        Vec2 to = n.p.y > 800 ? key_pos(static_cast<int>(n.b) * 4) : Vec2{CX[2], 742};
+        Vec2 to = n.p.y > 800 ? key_pos(static_cast<int>(n.b) * 4) : Vec2{CX[2], 728};
         vine(n.p, to, branch_color(n.b), m.levels[static_cast<size_t>(n.id)] > 0);
     }
     for (int s = 0; s < SKILL_COUNT; ++s)
@@ -1188,7 +1188,7 @@ void ArmoryState::render_tree(Game& game) {
              game.time);
         if (!own) {
             if (reach)
-                chip(g, p + Vec2{-chip_width(g, std::format("{}", d.cost), 18) * 0.5f, r + 4}, Icon::Star,
+                chip(g, p + Vec2{-chip_width(g, std::format("{}", d.cost), 18) * 0.5f, r - 6}, Icon::Tree,
                      std::format("{}", d.cost), can ? GILT : Color{206, 130, 110, 255}, 18);
             else
                 icon(g, Icon::Lock, p + Vec2{r * 0.6f, r * 0.5f}, 13, Color{196, 188, 206, 255});
@@ -1211,8 +1211,8 @@ void ArmoryState::render_tree(Game& game) {
             if (n.id == focus_) c = branch_color(n.b);
         medal(g, {92, 1086}, 56, darken(c, 0.2f));
         icon(g, stat_icon(id), {92, 1086}, 26, WHITE, game.time);
-        text(g, d.name, {166, 1050}, 32, WHITE, Align::Left);
-        text(g, d.desc, {166, 1086}, 22, brighten(c, 0.45f), Align::Left, false);
+        text_left(g, d.name, {166, 1050}, 32, 312, WHITE);
+        text_left(g, d.desc, {166, 1087}, 22, 312, brighten(c, 0.45f), false);
         text(g, std::format("{} / {}", m.level(id), d.max_level), {166, 1122}, 22, PARCH, Align::Left);
         if (m.maxed(id)) {
             icon(g, Icon::Crown, {590, 1086}, 36, GILT);
@@ -1228,11 +1228,11 @@ void ArmoryState::render_tree(Game& game) {
         DrawPoly({92, 1086}, 6, 60, 30, BRASS);
         DrawPoly({92, 1086}, 6, 50, 30, darken(c, 0.2f));
         icon(g, skill_icon(d.id), {92, 1086}, 26, WHITE, game.time);
-        text(g, d.name, {166, 1062}, 32, WHITE, Align::Left);
-        text_fit(g, d.desc, {322, 1104}, 21, 312, brighten(c, 0.45f), false);
+        text_left(g, d.name, {166, 1066}, 32, 312, WHITE);
+        text_left(g, d.desc, {166, 1106}, 22, 312, brighten(c, 0.45f), false);
         if (has_skill(m.skills, d.id)) {
             icon(g, Icon::Check, {590, 1086}, 34, Color{130, 246, 150, 255});
-        } else if (slab_button(game, {492, 1040, 196, 92}, Icon::Star, std::format("{}", d.cost),
+        } else if (slab_button(game, {492, 1040, 196, 92}, Icon::Tree, std::format("{}", d.cost),
                                Color{186, 120, 30, 255}, m.can_learn(d.id), KEY_ENTER, 38)) {
             m.learn(d.id);
             game.sound.play(Sfx::LevelUp, 1.0f);
@@ -1241,8 +1241,8 @@ void ArmoryState::render_tree(Game& game) {
     }
     top_bar(game);
     std::string pts = std::format("{}", m.skill_points());
-    chip(g, {360 - chip_width(g, pts, 34) * 0.5f, 50}, Icon::Star, pts, Color{255, 170, 90, 255}, 34);
-    if (m.skills != 0 && medal_button(game, {458, 50}, 25, Icon::Retry, Color{120, 62, 62, 255})) {
+    chip(g, {360 - chip_width(g, pts, 32) * 0.5f, 54}, Icon::Tree, pts, Color{255, 170, 90, 255}, 32);
+    if (m.skills != 0 && medal_button(game, {462, 54}, 25, Icon::Retry, Color{120, 62, 62, 255})) {
         m.reset_skills();
         game.save();
     }
@@ -1273,9 +1273,9 @@ void ArmoryState::render_squad(Game& game) {
         ellipse(g, p + Vec2{0, 31}, 56, 14, darken(c, 0.35f));
         if (filled) {
             auto u = static_cast<UnitType>(id);
-            draw_soldier(g, p + Vec2{-6, -10}, 0, u, 4.3f, game.time, -1, m.unit_level(u));
-            medal(g, p + Vec2{52, 44}, 20, Color{54, 48, 84, 255});
-            text(g, std::format("{}", m.unit_level(u)), p + Vec2{52, 44}, 21, GILT);
+            draw_soldier(g, p + Vec2{-10, -12}, 0, u, 4.3f, game.time, -1, m.unit_level(u));
+            medal(g, p + Vec2{0, 53}, 20, Color{54, 48, 84, 255});
+            text(g, std::format("{}", m.unit_level(u)), p + Vec2{0, 54}, 21, GILT);
             if (hit(game, {p.x - 78, 180, 156, 230})) focus_ = id;
         } else if (open) {
             icon(g, Icon::Plus, p + Vec2{0, -34}, 32, with_alpha(PARCH, 0.4f + 0.3f * std::sin(game.time * 4)));
@@ -1326,7 +1326,7 @@ void ArmoryState::render_squad(Game& game) {
                       : Color{84, 78, 94, 255},
               16, false);
         begin_scissor(r.x + 10, r.y + 10, r.width - 20, r.height - 22);
-        draw_soldier(g, {r.x + 74, r.y + 92}, 0, u, 2.7f, game.time, -1, std::max(1, m.unit_level(u)));
+        draw_soldier(g, {r.x + 73, r.y + 90}, 0, u, 2.7f, game.time, -1, std::max(1, m.unit_level(u)));
         if (!own) DrawRectangleRec({r.x, r.y, r.width, r.height}, Color{16, 14, 24, 160});
         EndScissorMode();
         if (own) {
@@ -1355,7 +1355,7 @@ void ArmoryState::render_squad(Game& game) {
     glow(g, {122, 990}, 130, with_alpha(d.uniform, 0.6f));
     draw_soldier(g, {112, 1024}, std::max(0.0f, std::sin(game.time * 5)) > 0.94f ? 1.0f : 0.0f, u, 5.4f, game.time, -1,
                  lvl);
-    ribbon(g, {460, 890}, 420, 52, darken(d.uniform, 0.32f), d.name, 32);
+    ribbon(g, {460, 892}, 372, 52, darken(d.uniform, 0.32f), d.name, 32);
     text_fit(g, d.passive, {460, 940}, 21, 440, Color{255, 226, 160, 255}, false);
     float dmg = d.damage_mult * unit_damage_mult(lvl) * fi(d.pellets), rate = d.rate_mult * unit_rate_mult(lvl);
     float reach = d.shot == Shot::Grenade ? 0.75f : std::min(1.0f, d.speed * d.life / 1700.0f);
@@ -1425,7 +1425,7 @@ void ArmoryState::render_heroes(Game& game) {
          Icon::Heart,
          {255, 112, 170, 255}},
         {Kid::Salama,
-         KidPose::BabaThrow,
+         KidPose::Cheer,
          "SALAMA",
          "Throws giant exploding heads",
          "One more head",
@@ -1433,7 +1433,7 @@ void ArmoryState::render_heroes(Game& game) {
          Icon::Skull,
          {82, 150, 250, 255}},
         {Kid::Omar,
-         KidPose::Rally,
+         KidPose::Wave,
          "OMAR",
          "Doubles the squad's fire rate",
          "Six fresh soldiers answer",
@@ -1498,16 +1498,16 @@ void MissionsState::render(Game& game) {
     auto& m = game.meta;
     if (IsKeyPressed(KEY_ESCAPE)) game.states.request(GameStateId::Menu);
     if (tab_ == 1) {
-        war_room(g, Color{120, 70, 200, 255}, game.time);
+        war_room(g, Color{120, 70, 200, 255}, game.time, false);
         for (int row = 0; row < 4; ++row) {
-            float y = 300 + fi(row) * 186;
+            float y = 226 + fi(row) * 204;
             DrawRectangleRec({26, y + 62, 668, 24}, INK);
             DrawRectangleRec({29, y + 64, 662, 15}, Color{128, 82, 46, 255});
             DrawRectangleRec({29, y + 64, 662, 4}, Color{190, 134, 80, 255});
         }
         for (int k = 0; k < RELIC_COUNT; ++k) {
             const auto& d = RELIC_DEFS[static_cast<size_t>(k)];
-            Vec2 p{112 + fi(k % 4) * 166, 300 + fi(k / 4) * 186};
+            Vec2 p{112 + fi(k % 4) * 166, 226 + fi(k / 4) * 204};
             bool seen = m.relic_found(d.id);
             if (focus_ == k) glow(g, p, 110, with_alpha(seen ? d.color : Color{150, 140, 170, 255}, 0.7f));
             draw_relic(g, d.id, p + Vec2{0, focus_ == k ? -6 + 4 * std::sin(game.time * 4) : 0}, 55, game.time, seen);

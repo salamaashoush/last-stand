@@ -165,9 +165,7 @@ void draw_card_icon(Game& game, CardId id, Vec2 c, float s) {
         BeginBlendMode(BLEND_ADDITIVE);
         glow(g, c, s * 0.85f, Color{255, 165, 50, 200});
         EndBlendMode();
-        DrawTriangle({c.x, c.y - s * 0.65f}, {c.x - s * 0.45f, c.y + s * 0.1f}, {c.x + s * 0.1f, c.y + s * 0.1f},
-                     GOLD_TINT);
-        DrawTriangle({c.x, c.y + s * 0.65f}, {c.x + s * 0.45f, c.y - s * 0.1f}, {c.x - s * 0.1f, c.y - s * 0.1f}, w);
+        ui::icon(g, Icon::Bolt, c, s * 0.8f, GOLD_TINT);
         break;
     case CardId::PhantomBarrage:
         BeginBlendMode(BLEND_ADDITIVE);
