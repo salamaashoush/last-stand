@@ -297,6 +297,7 @@ float relic_damage_mult(const Run& run) {
     if (run.has_relic(RelicId::GlassCannon)) m *= 1.6f;
     if (run.has_relic(RelicId::LoneWolves) && run.soldiers <= 25) m *= 1.8f;
     if (run.has_relic(RelicId::ComboEngine)) m *= 1.0f + std::min(0.5f, static_cast<float>(run.combo) * 0.002f);
+    if (has_skill(run.skills, Skill::LastBastion) && run.wall_hp < run.stats.wall_max * 0.35f) m *= 1.4f;
     if (run.has_relic(RelicId::GoldenRounds)) m *= 1.0f + std::min(0.5f, static_cast<float>(run.coins) / 4000.0f);
     return m;
 }
@@ -1028,6 +1029,12 @@ float effective_total_dps(const Run& run) {
         if (t.type == TurretType::Tesla && t.level >= 5) mult = 1.8f;
         dps += (td / iv) * mult;
     }
+    int ability_levels = 0;
+    for (const auto& d : CARD_DEFS) {
+        if (d.id >= CardId::Skyfall)
+            ability_levels += run.stats.level_of(d.id) * (d.rarity == Rarity::Evolution ? 4 : 1);
+    }
+    dps *= 1.0f + 0.025f * static_cast<float>(ability_levels);
     return std::max(40.0f, dps);
 }
 
@@ -1408,7 +1415,9 @@ void fire_squad(Ctx& c, float dt) {
         int count = unit_soldiers(run, slot);
         if (count <= 0) continue;
         auto& accum = run.fire_accum_by_unit[static_cast<size_t>(u)];
-        accum += static_cast<float>(count) * unit_shot_rate(run, u) * dt * (run.frenzy_t > 0.0f ? 2.0f : 1.0f);
+        float tempo = (run.frenzy_t > 0.0f ? 2.0f : 1.0f) *
+                      (has_skill(run.skills, Skill::Onslaught) && run.combo >= 100 ? 1.3f : 1.0f);
+        accum += static_cast<float>(count) * unit_shot_rate(run, u) * dt * tempo;
         float level_dmg = unit_damage_mult(run.unit_levels[static_cast<size_t>(u)]);
         while (accum >= 1.0f) {
             accum -= 1.0f;
@@ -3189,7 +3198,7 @@ void update_enemies(Ctx& c, float dt) {
             damage_wall(c, dps * dt, {e.pos.x, WALL_TOP + 4});
             wall_sound += dps * dt;
             // Fortified wall spikes reflect thorns damage back at melee attackers!
-            int wt = wall_tier(run);
+            int wt = wall_tier(run) + (has_skill(run.skills, Skill::SharpenedWall) ? 2 : 0);
             if (wt > 0 && e.type != EnemyType::Barrel && e.phase_invuln <= 0.0f) {
                 float thorns = std::max(6.0f, run.stats.damage * (0.95f * static_cast<float>(wt))) * dt;
                 if (e.type == EnemyType::Boss && !e.is_clone) thorns = std::min(thorns, e.max_hp * 0.008f * dt);
@@ -3962,6 +3971,219 @@ void update_airstrike(Ctx& c, float dt) {
     if (run.plane_t > 1.38f) run.plane_t = -1.0f;
 }
 
+// The centre of the thickest crowd; bosses count as a crowd of their own.
+Vec2 densest_point(const Run& run, float radius) {
+    Vec2 best{VIRTUAL_W * 0.5f, 420.0f};
+    float best_n = 0.0f;
+    size_t step = std::max<size_t>(1, run.enemies.size() / 24);
+    for (size_t i = 0; i < run.enemies.size(); i += step) {
+        const auto& e = run.enemies[i];
+        if (e.dead || e.entering || e.burrowed || e.pos.y < HUD_TOP + 30.0f) continue;
+        float n = 0.0f;
+        g_grid.query(e.pos, radius, [&](int j) {
+            const auto& o = run.enemies[static_cast<size_t>(j)];
+            if (!o.dead && o.pos.distance_to(e.pos) < radius) n += o.type == EnemyType::Boss ? 9.0f : 1.0f;
+        });
+        if (n > best_n) {
+            best_n = n;
+            best = e.pos;
+        }
+    }
+    return best;
+}
+
+void update_abilities(Ctx& c, float dt) {
+    auto& run = c.run;
+    auto& a = run.abil;
+    const auto& st = run.stats;
+    bool field = std::ranges::any_of(run.enemies, [](const Enemy& e) { return !e.dead && !e.entering; });
+    float power = squad_power(run) * (has_skill(run.skills, Skill::Cataclysm) ? 1.35f : 1.0f);
+    power = std::max(power, 60.0f);
+    // Ready to fire: owned, off cooldown and with something to hit.
+    auto ready = [&](CardId id, float every) {
+        if (st.level_of(id) == 0) return false;
+        float& cd = a.cd[static_cast<size_t>(id)];
+        cd -= dt;
+        if (cd > 0.0f || !field) return false;
+        cd = every;
+        return true;
+    };
+    auto lv = [&](CardId id) { return static_cast<float>(st.level_of(id)); };
+
+    if (bool evo = st.level_of(CardId::Armageddon) > 0; ready(CardId::Skyfall, 5.4f - 0.5f * lv(CardId::Skyfall))) {
+        int n = 1 + st.level_of(CardId::Skyfall) / 2 + (evo ? 4 : 0);
+        Vec2 at = densest_point(run, 90.0f);
+        for (int k = 0; k < n; ++k) {
+            Vec2 off = k == 0 ? Vec2{} : Vec2{run.rng.uniform(-150, 150), run.rng.uniform(-120, 120)};
+            Vec2 p{std::clamp(at.x + off.x, 40.0f, VIRTUAL_W - 40.0f),
+                   std::clamp(at.y + off.y, HUD_TOP + 40.0f, WALL_TOP - 50.0f)};
+            a.rocks.push_back({p, -0.16f * static_cast<float>(k), evo ? 105.0f : 78.0f,
+                               power * (0.5f + 0.14f * lv(CardId::Skyfall)) * (evo ? 1.3f : 1.0f)});
+        }
+    }
+    for (auto& r : a.rocks) {
+        r.t += dt;
+        if (r.t < 0.75f) continue;
+        explode(c, r.target, r.radius, r.damage, true, Color{255, 120, 50, 255}, true);
+        if (st.level_of(CardId::Armageddon) > 0) {
+            run.zones.push_back(
+                {ZoneKind::NapalmPool, r.target, 70.0f, 2.6f, 2.6f, 0.0f, run.rng.uniform(0, 100), true});
+        }
+        r.t = -100.0f;
+    }
+    std::erase_if(a.rocks, [](const SkyRock& r) { return r.t < -50.0f; });
+
+    if (int saws = saw_count(run); saws > 0) {
+        a.saw_tick -= dt;
+        if (a.saw_tick <= 0.0f) {
+            a.saw_tick = 0.16f;
+            float rad = 46.0f + 5.0f * lv(CardId::SawDrone);
+            float dmg = power * (0.05f + 0.022f * lv(CardId::SawDrone));
+            for (int k = 0; k < saws; ++k) {
+                Vec2 p = saw_position(run, k);
+                bool cut = false;
+                g_grid.query(p, rad, [&](int i) {
+                    auto& e = run.enemies[static_cast<size_t>(i)];
+                    if (e.dead || e.burrowed || e.pos.distance_to(p) > rad + e.radius) return;
+                    cut = true;
+                    damage_enemy(c, i, dmg, false, false, 5.0f, false);
+                    spark_streak(run, e.pos, {run.rng.uniform(-300, 300), run.rng.uniform(-300, 80)}, 0.16f, 2.6f,
+                                 Color{255, 226, 150, 255});
+                    if (saws > 1 && e.dead) spawn_coins(run, e.pos, 1);
+                });
+                if (cut && run.rng.chance(0.3f)) c.game.sound.play(Sfx::Hit, 0.2f, 1.9f);
+            }
+        }
+    }
+
+    bool star = st.level_of(CardId::WinterStar) > 0;
+    if (ready(CardId::FrostOrb, 6.6f - 0.5f * lv(CardId::FrostOrb))) {
+        a.orbs.push_back({{run.squad_x, WALL_TOP - 40.0f}, 5.2f, 0.0f, run.rng.uniform(0, 6)});
+        c.game.sound.play(Sfx::IceHit, 0.7f, 0.7f);
+    }
+    for (auto& o : a.orbs) {
+        o.pos.y -= 118.0f * dt;
+        o.pos.x += std::sin(o.life * 2.0f + o.spin) * 46.0f * dt;
+        o.life -= dt;
+        o.spin += dt * 5.0f;
+        o.spit -= dt;
+        if (o.spit <= 0.0f) {
+            o.spit = star ? 0.09f : 0.15f;
+            for (int k = 0; k < 2; ++k) {
+                float ang = o.spin * 1.7f + static_cast<float>(k) * PI;
+                Bullet b;
+                b.pos = b.prev = o.pos;
+                b.vel = Vec2{std::cos(ang), std::sin(ang)} * 560.0f;
+                b.damage = power * (0.07f + 0.026f * lv(CardId::FrostOrb));
+                b.life = 0.42f;
+                b.shard = true;
+                b.pierce = 1;
+                b.radius = 7.0f;
+                run.new_bullets.push_back(b);
+            }
+            g_grid.query(o.pos, 120.0f, [&](int i) {
+                auto& e = run.enemies[static_cast<size_t>(i)];
+                if (!e.dead && e.pos.distance_to(o.pos) < 120.0f) apply_frost(run, e, 0.4f, 0.22f);
+            });
+        }
+        if (o.life <= 0.0f || o.pos.y < HUD_TOP + 60.0f) {
+            o.life = -1.0f;
+            if (star) explode(c, o.pos, 190.0f, power * 0.9f, true, Color{120, 226, 255, 255}, true, false, true);
+        }
+    }
+    std::erase_if(a.orbs, [](const IceOrb& o) { return o.life <= 0.0f; });
+
+    bool hole = st.level_of(CardId::BlackHole) > 0;
+    if (ready(CardId::GravityWell, 9.5f - 0.7f * lv(CardId::GravityWell))) {
+        Vec2 p = densest_point(run, 130.0f);
+        a.wells.push_back(
+            {{p.x, std::min(p.y, WALL_TOP - 190.0f)}, 0.0f, 0.0f, 150.0f + 12.0f * lv(CardId::GravityWell)});
+        c.game.sound.play(Sfx::Zap, 0.6f, 0.5f);
+    }
+    for (auto& w : a.wells) {
+        w.t += dt;
+        w.tick -= dt;
+        bool hurt = w.tick <= 0.0f;
+        if (hurt) w.tick = 0.25f;
+        g_grid.query(w.pos, w.radius, [&](int i) {
+            auto& e = run.enemies[static_cast<size_t>(i)];
+            Vec2 d = w.pos - e.pos;
+            float dist = d.length();
+            if (e.dead || e.burrowed || dist > w.radius) return;
+            if (e.type != EnemyType::Boss && dist > 8.0f) {
+                float pull = 260.0f * (1.0f - 0.6f * e.knock_resist) * dt;
+                e.pos += d * (std::min(pull, dist) / dist);
+                e.at_wall = false;
+            }
+            if (hurt) damage_enemy(c, i, power * (0.03f + 0.012f * lv(CardId::GravityWell)), false, false, 0.0f, false);
+        });
+        if (w.t >= 2.6f) {
+            if (hole) explode(c, w.pos, w.radius, power * 1.5f, true, Color{190, 100, 255, 255}, true);
+            w.t = 100.0f;
+        }
+    }
+    std::erase_if(a.wells, [](const Well& w) { return w.t > 50.0f; });
+
+    bool doom = st.level_of(CardId::Doomfield) > 0;
+    if (size_t cap = 3 + 2 * static_cast<size_t>(st.level_of(CardId::Minefield)) + (doom ? 6 : 0);
+        ready(CardId::Minefield, (doom ? 0.7f : 2.2f) - 0.2f * lv(CardId::Minefield) * (doom ? 0.3f : 1.0f)) &&
+        a.mines.size() < cap) {
+        a.mines.push_back({{run.rng.uniform(50, VIRTUAL_W - 50), run.rng.uniform(WALL_TOP - 290.0f, WALL_TOP - 90.0f)},
+                           0.6f,
+                           run.rng.uniform(0, 6)});
+    }
+    for (auto& mine : a.mines) {
+        mine.arm -= dt;
+        if (mine.arm > 0.0f) continue;
+        int near = nearest_enemy(run, mine.pos, 38.0f, -1);
+        if (near < 0) continue;
+        explode(c, mine.pos, doom ? 122.0f : 88.0f, power * (0.32f + 0.1f * lv(CardId::Minefield)), true,
+                Color{255, 170, 60, 255});
+        mine.arm = 1000.0f;
+        if (doom) {
+            for (auto& o : a.mines) {
+                if (o.arm < 900.0f && o.pos.distance_to(mine.pos) < 150.0f) o.arm = std::min(o.arm, 0.0f);
+            }
+        }
+    }
+    std::erase_if(a.mines, [](const Mine& mine) { return mine.arm > 900.0f; });
+
+    bool alpha = st.level_of(CardId::AlphaPack) > 0;
+    if (ready(CardId::WolfPack, 8.0f)) {
+        int n = 1 + st.level_of(CardId::WolfPack) / 2 + (alpha ? 2 : 0);
+        for (int k = 0; k < n; ++k) {
+            float x = std::clamp(run.squad_x + (static_cast<float>(k) - static_cast<float>(n - 1) * 0.5f) * 62.0f,
+                                 40.0f, VIRTUAL_W - 40.0f);
+            a.wolves.push_back({{x, WALL_TOP - 24.0f}, {0, -300}, 6.5f, 0.0f, run.rng.uniform(0, 6), alpha});
+        }
+        c.game.sound.play(Sfx::BossRoar, 0.4f, 2.0f);
+    }
+    for (auto& w : a.wolves) {
+        w.life -= dt;
+        w.bite -= dt;
+        w.gait += dt * 13.0f;
+        int prey = nearest_enemy(run, w.pos, 520.0f, -1);
+        Vec2 want{0, -220};
+        if (prey >= 0) {
+            auto& e = run.enemies[static_cast<size_t>(prey)];
+            Vec2 d = e.pos - w.pos;
+            want = d.normalized() * 430.0f;
+            if (d.length() < e.radius + 26.0f && w.bite <= 0.0f) {
+                w.bite = 0.3f;
+                Vec2 at = e.pos;
+                damage_enemy(c, prey, power * (0.34f + 0.10f * lv(CardId::WolfPack)) * (w.alpha ? 1.8f : 1.0f), false,
+                             true, w.alpha ? 60.0f : 24.0f);
+                shockwave(run, at, 4.0f, 38.0f, 0.16f, w.alpha ? Color{255, 214, 90, 230} : Color{150, 210, 255, 230});
+            }
+        }
+        w.vel = w.vel + (want - w.vel) * std::min(1.0f, dt * 7.0f);
+        w.pos += w.vel * dt;
+        w.pos.x = std::clamp(w.pos.x, 20.0f, VIRTUAL_W - 20.0f);
+        w.pos.y = std::clamp(w.pos.y, HUD_TOP + 20.0f, WALL_TOP - 16.0f);
+    }
+    std::erase_if(a.wolves, [](const Wolf& w) { return w.life <= 0.0f; });
+}
+
 void update_chain(Ctx& c, float dt) {
     auto& run = c.run;
     if (run.stats.chain_level <= 0) return;
@@ -4166,6 +4388,10 @@ void begin_wave(Ctx& c) {
     auto& run = c.run;
     autopilot_log_wave(c.game);
     run.wave++;
+    if (has_skill(run.skills, Skill::Reserves) && run.wave == 6) {
+        run.soldiers = std::min(MAX_SOLDIERS, run.soldiers + 15);
+        run.soldier_pop = 1.0f;
+    }
     run.strike_teams = 0;
     run.calm_t = 0.0f;
     run.pace = Pace::Build;
@@ -4310,6 +4536,11 @@ void finish_run(Game& game, bool won) {
             int bonus = meta.claim_daily_challenge(today_index(), run.stage);
             if (bonus > 0) r.unlocks.push_back(std::format("DAILY CHALLENGE: +{} GEMS", bonus));
         }
+    }
+    for (size_t h = 0; h < HERO_COUNT; ++h) {
+        int before_lv = meta.hero_lv(static_cast<int>(h));
+        meta.hero_casts[h] += run.tally.hero_casts[h];
+        r.hero_ups[h] = meta.hero_lv(static_cast<int>(h)) > before_lv ? meta.hero_lv(static_cast<int>(h)) : 0;
     }
     r.rank_before = meta.rank;
     r.rank_xp_before = meta.rank_xp;
@@ -4457,6 +4688,19 @@ void start_run(Game& game) {
     if (has_oath(run.oaths, Oath::CostlySteel)) run.turret_cost_mult *= 1.6f;
     run.offer_count = has_oath(run.oaths, Oath::Famine) ? 2 : 3;
     run.wall_hp = run.stats.wall_max;
+    run.skills = meta.skills;
+    for (int h = 0; h < HERO_COUNT; ++h) run.hero_lv[static_cast<size_t>(h)] = meta.hero_lv(h);
+    if (has_skill(run.skills, Skill::FirstTurret)) run.turrets[1] = Turret{TurretType::Cannon, 1};
+    if (has_skill(run.skills, Skill::HeroReady)) run.ali_charge = run.salama_charge = run.rage = 1.0f;
+    if (has_skill(run.skills, Skill::HeadStart)) {
+        run.pending_levels = 1;
+        run.card_delay = 0.8f;
+    }
+    if (has_skill(run.skills, Skill::OpeningSalvo)) {
+        static constexpr std::array<CardId, 6> openers{CardId::Skyfall,     CardId::SawDrone,  CardId::FrostOrb,
+                                                       CardId::GravityWell, CardId::Minefield, CardId::WolfPack};
+        apply_card(run.stats, openers[static_cast<size_t>(run.rng.range(0, 5))]);
+    }
     run.rerolls = meta.rerolls();
     run.phase = WavePhase::Intro;
     run.phase_timer = 2.0f;
@@ -4540,7 +4784,8 @@ void pick_card(Game& game, int index) {
     if (card_def(id).rarity == Rarity::Evolution) {
         run.flash = 0.6f;
         run.zoom_kick = 1.0f;
-        run.banner = {"EVOLUTION!", card_def(id).name, Color{255, 170, 40, 255}, 2.2f, 2.2f};
+        run.evolved = id;
+        run.evolve_t = 1.9f;
         game.sound.play(Sfx::Victory, 0.8f, 1.3f);
         Vec2 at{run.squad_x, SQUAD_Y};
         for (int r = 0; r < 3; ++r)
@@ -4596,6 +4841,17 @@ void sell_turret(Game& game, int slot) {
     float_text(run, std::format("+{}", refund), turret_pos(slot) + Vec2{0, -40}, Color{255, 220, 80, 255}, 30.0f);
     t = Turret{};
     game.sound.play(Sfx::Coin, 0.6f);
+}
+
+int saw_count(const Run& run) {
+    if (run.stats.level_of(CardId::SawDrone) == 0) return 0;
+    return run.stats.level_of(CardId::Buzzstorm) > 0 ? 3 : 1;
+}
+
+Vec2 saw_position(const Run& run, int index) {
+    float t = run.time * 0.85f + static_cast<float>(index) * 2.1f;
+    return {VIRTUAL_W * 0.5f + std::sin(t * 1.3f) * 300.0f,
+            560.0f + std::sin(t * 0.83f + static_cast<float>(index)) * 270.0f};
 }
 
 bool boss_has_final_phase(const Run& run) {
@@ -4706,7 +4962,14 @@ void trigger_frenzy(Game& game) {
         run.salama_charge = std::min(1.0f, run.salama_charge + 0.3f);
     }
     run.rage = 0.0f;
-    run.frenzy_t = 6.0f + 1.5f * static_cast<float>(run.stats.level_of(CardId::Adrenaline));
+    run.tally.hero_casts[2]++;
+    int hl = run.hero_lv[2];
+    run.frenzy_t = (6.0f + 1.5f * static_cast<float>(run.stats.level_of(CardId::Adrenaline))) * hero_power(hl);
+    if (hl >= 3) {
+        run.soldiers = std::min(MAX_SOLDIERS, run.soldiers + (hl >= 5 ? 14 : 6));
+        run.soldier_pop = 1.0f;
+        run.tally.max_soldiers = std::max(run.tally.max_soldiers, run.soldiers);
+    }
     run.zoom_kick = 0.8f;
     run.flash = 0.35f;
     run.banner = {"OMAR'S RALLY!", "YALLA! x2 FIRE RATE + CRIT + PUSH", Color{255, 190, 50, 255}, 1.2f, 1.2f, true};
@@ -4733,8 +4996,10 @@ void trigger_ali(Game& game) {
     }
     run.ali_charge = 0.0f;
     run.ali_t = 0.0f;
+    run.tally.hero_casts[0]++;
+    int hl = run.hero_lv[0];
     int adr = run.stats.level_of(CardId::Adrenaline);
-    float heal = run.stats.wall_max * (0.10f + 0.03f * static_cast<float>(adr));
+    float heal = run.stats.wall_max * (0.10f + 0.03f * static_cast<float>(adr)) * hero_power(hl);
     if (run.wall_hp < run.stats.wall_max) run.wall_hp = std::min(run.stats.wall_max, run.wall_hp + heal);
     run.banner = {"ALI'S PEACE SIGN!", "HORDE CHARMED + WALL HEALED!", Color{255, 130, 170, 255}, 1.2f, 1.2f, true};
     game.sound.play(Sfx::GateGood, 1.0f, 1.3f);
@@ -4748,6 +5013,12 @@ void trigger_ali(Game& game) {
             e.telegraph_t = 0.0f;
             e.telegraph_kind = 0;
             float_text(run, "INTERRUPTED!", e.pos + Vec2{0, -e.radius - 24}, Color{255, 160, 210, 255}, 26.0f, 1.0f);
+        }
+        // Evolved charm: hearts leave the horde brittle, then break it.
+        if (hl >= 3) e.corrode_timer = std::max(e.corrode_timer, 5.0f);
+        if (hl >= 5 && e.type != EnemyType::Boss) {
+            e.burn_timer = 2.5f;
+            e.burn_dps = std::max(e.burn_dps, squad_power(run) * 0.12f);
         }
         e.burrowed = false;
         e.phase_ghost_t = 0.0f;
@@ -4778,10 +5049,12 @@ void trigger_salama(Game& game) {
     }
     run.salama_charge = 0.0f;
     run.salama_t = 0.0f;
+    run.tally.hero_casts[1]++;
+    int hl = run.hero_lv[1];
     run.zoom_kick = 0.75f;
     int adr = run.stats.level_of(CardId::Adrenaline);
-    int heads = 3 + (adr > 0 ? 1 : 0);
-    float dmg = std::max(150.0f, squad_power(run) * (1.85f + 0.45f * static_cast<float>(adr)));
+    int heads = 3 + (adr > 0 ? 1 : 0) + (hl >= 3 ? 1 : 0) + (hl >= 5 ? 2 : 0);
+    float dmg = std::max(150.0f, squad_power(run) * (1.85f + 0.45f * static_cast<float>(adr)) * hero_power(hl));
     run.banner = {"SALAMA BABA BOOM!", "GIANT EXPLODING DAD HEADS!", Color{255, 210, 65, 255}, 1.2f, 1.2f, true};
     game.sound.play(Sfx::Cannon, 0.9f, 0.75f);
     game.sound.play(Sfx::LevelUp, 0.8f, 1.1f);
@@ -4915,6 +5188,7 @@ void update_run(Game& game, float real_dt) {
     run.banner.timer = std::max(0.0f, run.banner.timer - real_dt);
     run.boss_casting_t = std::max(0.0f, run.boss_casting_t - real_dt);
     run.boss_intro_t = std::max(0.0f, run.boss_intro_t - real_dt);
+    run.evolve_t = std::max(0.0f, run.evolve_t - real_dt);
     if (run.boss_casting_t <= 0.0f) run.boss_casting.clear();
     run.soldier_pop = std::max(0.0f, run.soldier_pop - real_dt * 3.0f);
 
@@ -4932,6 +5206,7 @@ void update_run(Game& game, float real_dt) {
         run.slowmo -= real_dt;
         scale = 0.3f;
     }
+    if (run.evolve_t > 0.0f) scale = std::min(scale, 0.12f);
     if (run.boss_intro_t > 0.0f) scale = std::min(scale, 0.35f);
     if (run.build_slot >= 0) scale = std::min(scale, 0.3f);
     float dt = real_dt * scale;
@@ -5004,6 +5279,9 @@ void update_run(Game& game, float real_dt) {
                 }
             } else {
                 adjust_threat_after_wave(c);
+                if (has_skill(run.skills, Skill::NightRepairs)) {
+                    run.wall_hp = std::min(run.stats.wall_max, run.wall_hp + run.stats.wall_max * 0.08f);
+                }
                 int bonus = 15 + 6 * d.wave + 10 * (d.stage - 1);
                 run.coins += bonus;
                 run.tally.coins_earned += bonus;
@@ -5086,6 +5364,7 @@ void update_run(Game& game, float real_dt) {
     update_salama_heads(c, dt);
     update_airstrike(c, dt);
     if (alive_phase) update_chain(c, dt);
+    if (alive_phase) update_abilities(c, dt);
     update_coins(c, dt);
     update_boss_deaths(c, dt);
     update_corpses(run, dt);

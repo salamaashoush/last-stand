@@ -35,10 +35,28 @@ enum class CardId : uint8_t {
     PhantomBarrage,
     OrbitalStrike,
     FortressOverdrive,
+    Skyfall,
+    SawDrone,
+    FrostOrb,
+    GravityWell,
+    Minefield,
+    WolfPack,
+    Armageddon,
+    Buzzstorm,
+    WinterStar,
+    BlackHole,
+    Doomfield,
+    AlphaPack,
     Count
 };
 
 inline constexpr int CARD_COUNT = static_cast<int>(CardId::Count);
+
+// Abilities act on the field by themselves, passives sharpen everything else. A run has room for
+// a handful of each, so every pick shapes the build.
+enum class CardKind : uint8_t { Ability, Passive, Instant, Evolution };
+
+inline constexpr int PASSIVE_SLOTS = 5;
 
 enum class Rarity : uint8_t { Common, Rare, Epic, Evolution };
 
@@ -128,10 +146,96 @@ inline constexpr std::array<CardDef, CARD_COUNT> CARD_DEFS{{
      30,
      Rarity::Evolution,
      {{{CardId::Fortify, 2}, {CardId::Overclock, 2}}}},
+    {CardId::Skyfall, "SKYFALL", "Meteors hunt\nthe thickest pack", 5, 6, Rarity::Epic},
+    {CardId::SawDrone, "SAW DRONE", "A blade sweeps\nthe field", 5, 6, Rarity::Epic},
+    {CardId::FrostOrb, "FROST ORB", "Drifting orb\nsprays ice", 5, 6, Rarity::Epic},
+    {CardId::GravityWell, "GRAVITY WELL", "Drags foes into\none spot", 5, 6, Rarity::Epic},
+    {CardId::Minefield, "MINEFIELD", "Mines guard\nthe wall", 5, 6, Rarity::Rare},
+    {CardId::WolfPack, "WOLF PACK", "Spirit wolves\nrun them down", 5, 6, Rarity::Epic},
+    {CardId::Armageddon,
+     "ARMAGEDDON",
+     "The sky burns",
+     1,
+     30,
+     Rarity::Evolution,
+     {{{CardId::Skyfall, 3}, {CardId::HeavyRounds, 1}}}},
+    {CardId::Buzzstorm,
+     "BUZZSTORM",
+     "Three golden blades",
+     1,
+     30,
+     Rarity::Evolution,
+     {{{CardId::SawDrone, 3}, {CardId::Plunder, 1}}}},
+    {CardId::WinterStar,
+     "WINTER STAR",
+     "The orb bursts\nand freezes all",
+     1,
+     30,
+     Rarity::Evolution,
+     {{{CardId::FrostOrb, 3}, {CardId::ShockwaveRounds, 1}}}},
+    {CardId::BlackHole,
+     "BLACK HOLE",
+     "The well collapses",
+     1,
+     30,
+     Rarity::Evolution,
+     {{{CardId::GravityWell, 3}, {CardId::Executioner, 1}}}},
+    {CardId::Doomfield,
+     "DOOMFIELD",
+     "Mines chain and\nre-arm",
+     1,
+     30,
+     Rarity::Evolution,
+     {{{CardId::Minefield, 3}, {CardId::FieldRepair, 1}}}},
+    {CardId::AlphaPack,
+     "ALPHA PACK",
+     "Golden wolves lead",
+     1,
+     30,
+     Rarity::Evolution,
+     {{{CardId::WolfPack, 3}, {CardId::Adrenaline, 1}}}},
 }};
+
+inline CardKind card_kind(CardId id) {
+    switch (id) {
+    case CardId::Explosive:
+    case CardId::Incendiary:
+    case CardId::Cryo:
+    case CardId::ChainLightning:
+    case CardId::Airstrike:
+    case CardId::ShockwaveRounds:
+    case CardId::Skyfall:
+    case CardId::SawDrone:
+    case CardId::FrostOrb:
+    case CardId::GravityWell:
+    case CardId::Minefield:
+    case CardId::WolfPack:
+        return CardKind::Ability;
+    case CardId::Reinforcements:
+    case CardId::CallIn:
+        return CardKind::Instant;
+    default:
+        return CARD_DEFS[static_cast<size_t>(id)].rarity == Rarity::Evolution ? CardKind::Evolution : CardKind::Passive;
+    }
+}
 
 inline const CardDef& card_def(CardId id) {
     return CARD_DEFS[static_cast<size_t>(id)];
+}
+
+// True when taking `id` next completes an evolution recipe.
+inline bool completes_evolution(const std::array<int, CARD_COUNT>& levels, CardId id) {
+    for (const auto& def : CARD_DEFS) {
+        if (def.rarity != Rarity::Evolution || levels[static_cast<size_t>(def.id)] > 0) continue;
+        bool uses = false, ready = true;
+        for (const auto& req : def.needs) {
+            int have = levels[static_cast<size_t>(req.card)] + (req.card == id ? 1 : 0);
+            uses |= req.card == id && have == req.level;
+            ready &= have >= req.level;
+        }
+        if (uses && ready) return true;
+    }
+    return false;
 }
 
 // Finds an Evolution card that uses `id` as one of its ingredients (returns Count if none).
@@ -184,9 +288,16 @@ struct RunStats {
     bool phantom_barrage{false};
     bool orbital_strike{false};
     bool aegis_wall{false};
+    int ability_slots{5};
     std::array<int, CARD_COUNT> card_levels{};
 
     int level_of(CardId id) const { return card_levels[static_cast<size_t>(id)]; }
+
+    int slots_used(CardKind k) const {
+        int n = 0;
+        for (const auto& d : CARD_DEFS) n += level_of(d.id) > 0 && card_kind(d.id) == k ? 1 : 0;
+        return n;
+    }
 
     float airstrike_cooldown() const { return std::max(8.0f, 26.0f - 4.0f * static_cast<float>(airstrike_level - 1)); }
     int airstrike_bombs() const { return (6 + 3 * (airstrike_level - 1)) + (orbital_strike ? 4 : 0); }
@@ -210,6 +321,11 @@ inline bool card_available(const RunStats& s, CardId id) {
     if (def.max_level != 0 && s.level_of(id) >= def.max_level) return false;
     for (const auto& req : def.needs) {
         if (req.card != CardId::Count && s.level_of(req.card) < req.level) return false;
+    }
+    if (s.level_of(id) == 0) {
+        CardKind k = card_kind(id);
+        if (k == CardKind::Ability && s.slots_used(k) >= s.ability_slots) return false;
+        if (k == CardKind::Passive && s.slots_used(k) >= PASSIVE_SLOTS) return false;
     }
     return true;
 }
@@ -316,6 +432,19 @@ inline CardEffect apply_card(RunStats& s, CardId id) {
         s.turret_rate_mult *= 1.25f;
         fx.grant_shield = true;
         break;
+    case CardId::Skyfall:
+    case CardId::SawDrone:
+    case CardId::FrostOrb:
+    case CardId::GravityWell:
+    case CardId::Minefield:
+    case CardId::WolfPack:
+    case CardId::Armageddon:
+    case CardId::Buzzstorm:
+    case CardId::WinterStar:
+    case CardId::BlackHole:
+    case CardId::Doomfield:
+    case CardId::AlphaPack:
+        break; // the simulation reads their level directly
     case CardId::Count:
         break;
     }
@@ -325,7 +454,16 @@ inline CardEffect apply_card(RunStats& s, CardId id) {
 inline std::array<CardId, 3> roll_cards(const RunStats& s, Rng& rng) {
     std::array<CardId, 3> picked{CardId::Reinforcements, CardId::Reinforcements, CardId::Reinforcements};
     std::array<bool, CARD_COUNT> taken{};
-    for (int slot = 0; slot < 3; ++slot) {
+    int first = 0;
+    // A finished recipe always gets the first seat: evolving is earned, not rolled.
+    for (const auto& def : CARD_DEFS) {
+        if (def.rarity != Rarity::Evolution || !card_available(s, def.id)) continue;
+        picked[0] = def.id;
+        taken[static_cast<size_t>(def.id)] = true;
+        first = 1;
+        break;
+    }
+    for (int slot = first; slot < 3; ++slot) {
         int total = 0;
         for (const auto& def : CARD_DEFS) {
             if (!taken[static_cast<size_t>(def.id)] && card_available(s, def.id)) total += def.weight;

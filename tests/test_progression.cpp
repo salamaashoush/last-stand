@@ -159,3 +159,31 @@ TEST_CASE("boss signatures always leave a wedge-sized gap", "[bosses]") {
         }
     }
 }
+
+TEST_CASE("the war tree is climbed in order and refunds in full", "[skills]") {
+    MetaProgress m;
+    CHECK(m.skill_points() == 0);
+    CHECK_FALSE(m.learn(Skill::OpeningSalvo));
+    m.rank = 11;
+    CHECK(m.skill_points() == 10);
+    CHECK_FALSE(m.can_learn(Skill::DeadlyFocus));
+    CHECK(m.learn(Skill::OpeningSalvo));
+    CHECK(m.learn(Skill::DeadlyFocus));
+    CHECK(m.skill_points() == 5);
+    CHECK_FALSE(m.learn(Skill::DeadlyFocus));
+    CHECK(m.initial_stats().crit_chance > MetaProgress{}.initial_stats().crit_chance);
+    auto back = deserialize_meta(serialize_meta(m));
+    CHECK(back.skills == m.skills);
+    m.reset_skills();
+    CHECK(m.skill_points() == 10);
+    // A save claiming keystones it never earned loses them.
+    CHECK(deserialize_meta(R"({"rank": 1, "skills": 4095})").skills == 0);
+}
+
+TEST_CASE("heroes level through use and stop at their cap", "[skills]") {
+    CHECK(hero_level(0) == 1);
+    CHECK(hero_level(HERO_XP[1]) == 2);
+    CHECK(hero_level(1000000) == HERO_MAX_LEVEL);
+    for (int l = 1; l < HERO_MAX_LEVEL; ++l) CHECK(hero_power(l + 1) > hero_power(l));
+    for (int i = 0; i < SKILL_COUNT; ++i) CHECK(static_cast<int>(SKILL_DEFS[static_cast<size_t>(i)].id) == i);
+}

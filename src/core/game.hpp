@@ -52,6 +52,7 @@ struct RunResult {
     int rank_xp_before{0};
     int rank_xp{0};
     std::vector<int> rank_ups;
+    std::array<int, HERO_COUNT> hero_ups{};
     RunStatsTally tally;
 };
 

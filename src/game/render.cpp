@@ -1,9 +1,11 @@
 #include "game/render.hpp"
 #include "core/game.hpp"
+#include "game/ability_art.hpp"
 #include "game/boss_art.hpp"
 #include "game/formation.hpp"
 #include "game/kids.hpp"
 #include "game/monster_art.hpp"
+#include "game/pen.hpp"
 #include "game/render_parts.hpp"
 #include "game/sim.hpp"
 #include "game/soldier_art.hpp"
@@ -268,7 +270,6 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
         type == EnemyType::Exploder || type == EnemyType::Juggernaut || type == EnemyType::Splitter ? 1.05f : 1.2f;
     MonsterHead head = draw_creature(g, {type, p, r * figure, anim, time, base, variant, hurt, rage_k, frozen});
     Vec2 c = p;
-    float ry = r;
     float ow = std::max(2.0f, r * 0.1f);
     bool bare_headed = type == EnemyType::Walker || type == EnemyType::Runner || type == EnemyType::Splitter;
     if (biome >= 0 && bare_headed && !armored) draw_dress(g, biome, head.at, head.r, head.r, time, false);
@@ -298,7 +299,8 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
         DrawRectangleRounded({cb.x - cw, cb.y - ch * 0.45f, cw * 2, ch * 0.5f}, 0.3f, 4, gold);
     }
     if (frozen) {
-        Rectangle ice{c.x - r * 1.15f, c.y - ry * 1.15f, r * 2.3f, ry * 2.3f};
+        float block = r * figure * 1.18f;
+        Rectangle ice{c.x - block, c.y - block * 1.05f, block * 2.0f, block * 2.1f};
         DrawRectangleRounded(ice, 0.22f, 4, Color{150, 228, 255, 130});
         DrawRectangleRoundedLinesEx(ice, 0.22f, 4, 2.5f, Color{225, 248, 255, 230});
         line({ice.x + 4, ice.y + ice.height * 0.5f}, {ice.x + ice.width * 0.5f, ice.y + 4}, 3.5f,
@@ -315,24 +317,26 @@ void draw_monster(const Gfx& g, EnemyType type, Vec2 p, float r, float anim, flo
              Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 215)});
 
     if (shield_ratio > 0.0f) {
-        Rectangle sh{c.x - r * 1.15f, c.y + r * 0.45f, r * 2.3f, r * 0.8f};
-        Color steel = mix(Color{120, 132, 148, 255}, Color{190, 90, 76, 255}, 1.0f - shield_ratio);
+        // A curved tower shield carried in front, dented as it fails.
+        Color steel = mix(Color{186, 66, 56, 255}, Color{92, 60, 58, 255}, 1.0f - shield_ratio);
         if (shield_flash > 0.0f) steel = brighten(steel, 0.6f);
-        DrawRectangleRounded({sh.x, sh.y + 4, sh.width, sh.height}, 0.45f, 6, Color{0, 0, 0, 90});
-        DrawRectangleRounded({sh.x - 2, sh.y - 2, sh.width + 4, sh.height + 4}, 0.45f, 6, Color{36, 40, 48, 255});
-        DrawRectangleRounded(sh, 0.45f, 6, steel);
-        DrawRectangleRounded({sh.x + 5, sh.y + 3, sh.width - 10, sh.height * 0.28f}, 0.5f, 6, Color{255, 255, 255, 80});
-        line({sh.x + sh.width * 0.5f, sh.y + 3}, {sh.x + sh.width * 0.5f, sh.y + sh.height - 3}, 2.0f,
-             darken(steel, 0.3f));
-        disc(g, {c.x, sh.y + sh.height * 0.5f}, r * 0.13f, Color{230, 196, 80, 255});
+        Ink ink{g, Color{30, 24, 34, 255}, std::max(1.5f, r * 0.08f)};
+        float w = r * 0.86f, top = c.y - r * 0.02f, bot = c.y + r * 1.24f;
+        ink.slab(c.x - w, top, w * 2, bot - top, 0.35f, Color{222, 176, 92, 255});
+        DrawRectangleRounded({c.x - w + r * 0.12f, top + r * 0.12f, w * 2 - r * 0.24f, bot - top - r * 0.24f}, 0.3f, 6,
+                             steel);
+        DrawRectangleRounded({c.x - w + r * 0.18f, top + r * 0.18f, r * 0.24f, bot - top - r * 0.36f}, 0.8f, 6,
+                             with_alpha(WHITE, 0.24f));
+        for (float s : {-1.0f, 1.0f}) {
+            line({c.x, c.y + r * 0.6f}, {c.x + s * w * 0.72f, top + r * 0.3f}, r * 0.1f, Color{240, 200, 110, 255});
+            line({c.x, c.y + r * 0.6f}, {c.x + s * w * 0.72f, bot - r * 0.3f}, r * 0.1f, Color{240, 200, 110, 255});
+        }
+        ink.blob({c.x, c.y + r * 0.6f}, r * 0.22f, r * 0.22f, Color{248, 214, 130, 255});
         if (shield_ratio < 0.6f) {
-            line({sh.x + sh.width * 0.25f, sh.y + 2}, {sh.x + sh.width * 0.36f, sh.y + sh.height * 0.6f}, 2.0f,
-                 Color{30, 30, 30, 220});
+            line({c.x - w * 0.6f, top + 2}, {c.x - w * 0.2f, c.y + r * 0.7f}, 2.5f, ink.line_col);
+            line({c.x - w * 0.2f, c.y + r * 0.7f}, {c.x - w * 0.5f, bot - 3}, 2.0f, ink.line_col);
         }
-        if (shield_ratio < 0.3f) {
-            line({sh.x + sh.width * 0.7f, sh.y + sh.height - 2}, {sh.x + sh.width * 0.62f, sh.y + sh.height * 0.3f},
-                 2.0f, Color{30, 30, 30, 220});
-        }
+        if (shield_ratio < 0.3f) line({c.x + w * 0.7f, bot - 3}, {c.x + w * 0.2f, top + r * 0.2f}, 2.5f, ink.line_col);
     }
 }
 
@@ -623,7 +627,6 @@ void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, 
     float ry = r * 0.95f;
     if (phase2 || enraged) {
         Color aura = enraged ? Color{255, 90, 35, 195} : with_alpha(brighten(gen.accent, 0.15f), 0.75f);
-        ring(g, c, r * (1.28f + 0.06f * std::sin(time * 7.0f)), aura);
         for (int k = 0; k < 4; ++k) {
             float a = time * 3.2f + static_cast<float>(k) * 1.57f;
             glow(g, c + Vec2{std::cos(a) * rx * 0.95f, -ry * 0.85f + std::sin(a * 2.0f) * r * 0.12f}, r * 0.28f, aura);
@@ -632,8 +635,18 @@ void draw_boss(const Gfx& g, const BossGenome& gen, int biome, Vec2 p, float r, 
     if (flash > 0.0f)
         glow(g, c, r * 1.35f, Color{255, 255, 255, static_cast<unsigned char>(std::min(1.0f, flash / 0.09f) * 150)});
     if (shield_ratio > 0.0f) {
-        ring(g, c, r * 1.4f, Color{140, 200, 255, static_cast<unsigned char>(130 + 100 * shield_ratio)});
-        glow(g, c, r * 1.6f, Color{120, 180, 255, static_cast<unsigned char>(70 * shield_ratio)});
+        // A faceted bubble that loses panes as it drains.
+        constexpr int PANES = 14;
+        for (int k = 0; k < PANES; ++k) {
+            if (static_cast<float>(k) >= shield_ratio * PANES) continue;
+            float a0 = static_cast<float>(k) * 2 * PI / PANES + time * 0.3f, a1 = a0 + 2 * PI / PANES * 0.86f;
+            Vec2 p0 = c + Vec2{std::cos(a0), std::sin(a0)} * (r * 1.42f),
+                 p1 = c + Vec2{std::cos(a1), std::sin(a1)} * (r * 1.42f);
+            Vec2 q0 = c + Vec2{std::cos(a0), std::sin(a0)} * (r * 1.22f),
+                 q1 = c + Vec2{std::cos(a1), std::sin(a1)} * (r * 1.22f);
+            fill_quad(p0, p1, q1, q0, Color{110, 190, 255, 60});
+            line(p0, p1, 3.0f, Color{190, 234, 255, 220});
+        }
     }
 }
 
@@ -1331,9 +1344,7 @@ void draw_loot_content(Game& game, const Loot& f, Vec2 c) {
     const auto& g = game.gfx;
     switch (f.kind) {
     case LootKind::Soldiers:
-        draw_soldier(g, c + Vec2{-12, 8}, 0, f.unit, 1.5f, game.time);
-        draw_soldier(g, c + Vec2{12, 8}, 0, f.unit, 1.5f, game.time);
-        draw_soldier(g, c + Vec2{0, -6}, 0, f.unit, 1.5f, game.time);
+        draw_soldier(g, c + Vec2{-4, 13}, 0, f.unit, 1.45f, game.time);
         break;
     case LootKind::Turret:
         draw_turret(g, f.turret, 0, c, -PI / 2, 0, game.time, 1.0f);
@@ -1777,12 +1788,27 @@ void draw_deck_strikes(Game& game, const Run& run) {
             line({x, BOTTOM}, {x + lane.height, TOP}, 7.0f, with_alpha(BLACK, 0.22f));
         }
         EndScissorMode();
-        DrawRectangleLinesEx(lane, 3.5f, brighten(c, 0.35f));
-        float drop = (1.0f - k) * (1.0f - k);
-        glow(g, {s.x, TOP - 420.0f * drop}, 46.0f + 26.0f * k, with_alpha(run.strike_color, 0.9f));
-        line({s.x, TOP - 420.0f * drop - 90.0f}, {s.x, TOP - 420.0f * drop}, 9.0f,
-             with_alpha(brighten(run.strike_color, 0.5f), 0.8f));
-        if (s.half > 40.0f) text(g, "!", {s.x, TOP + 34.0f}, 44, Color{255, 245, 210, 255});
+        for (float x : {lane.x, lane.x + lane.width}) line({x, TOP}, {x, BOTTOM}, 4.0f, brighten(c, 0.35f));
+        line({lane.x, TOP}, {lane.x + lane.width, TOP}, 5.0f, brighten(c, 0.5f));
+        // The blow itself only shows for the last third, falling fast enough to read as an impact.
+        if (k > 0.66f) {
+            float u = (k - 0.66f) / 0.34f;
+            float y = TOP - 640.0f * (1.0f - u * u);
+            int n = std::max(1, static_cast<int>(s.half / 48.0f));
+            for (int q = 0; q < n; ++q) {
+                float x = s.x - s.half + (static_cast<float>(q) + 0.5f) * s.half * 2.0f / static_cast<float>(n);
+                fill_tri({x - 15, y}, {x + 15, y}, {x, y - 150}, with_alpha(run.strike_color, 0.6f));
+                fill_tri({x - 7, y}, {x + 7, y}, {x, y - 90}, with_alpha(WHITE, 0.75f));
+                glow(g, {x, y}, 44, with_alpha(run.strike_color, 0.9f));
+                disc(g, {x, y}, 15, brighten(run.strike_color, 0.3f));
+                disc(g, {x, y}, 7, WHITE);
+            }
+        }
+        // Chevrons point at the ground the squad must leave.
+        for (float x = s.x - s.half + 22.0f; x <= s.x + s.half - 18.0f; x += 40.0f) {
+            float y = TOP + 18.0f + 9.0f * std::sin(game.time * 11.0f);
+            fill_tri({x - 11, y}, {x + 11, y}, {x, y + 15}, Color{255, 246, 214, 235});
+        }
     }
     for (const auto& m : run.boss_meteors) {
         if (!m.alive || m.t < 0.0f || m.target.y < WALL_BOTTOM) continue;
@@ -1794,8 +1820,8 @@ void draw_deck_strikes(Game& game, const Run& run) {
     for (const auto& a : run.acids) {
         if (!a.deck) continue;
         float k = std::clamp((a.pos.y - 420.0f) / (SQUAD_Y - 420.0f), 0.0f, 1.0f);
-        ring(g, {a.land_x, SQUAD_Y}, 34.0f * (1.7f - 0.7f * k),
-             Color{200, 110, 240, static_cast<unsigned char>(90 + 150 * k)});
+        ellipse(g, {a.land_x, SQUAD_Y + 12}, 34.0f * (0.3f + 0.7f * k), 13.0f * (0.3f + 0.7f * k),
+                Color{170, 70, 220, static_cast<unsigned char>(60 + 130 * k)});
     }
 }
 
@@ -1869,198 +1895,6 @@ void draw_boss_death(Game& game, const Run& run, const BossDeath& b) {
         Vec2 d{std::cos(a), std::sin(a)};
         line(b.pos + jitter, b.pos + jitter + d * len, 10.0f * (0.5f + k), Color{255, 160, 60, 120});
         line(b.pos + jitter, b.pos + jitter + d * len * 0.9f, 3.5f, Color{255, 240, 200, 220});
-    }
-    EndBlendMode();
-}
-
-void draw_stage_zones(Game& game, const Run& run) {
-    if (run.zones.empty()) return;
-    const auto& g = game.gfx;
-    // Pass 1: alpha ground bases & rings.
-    for (const auto& z : run.zones) {
-        if (!z.active) continue;
-        float t = game.time + z.seed;
-        switch (z.kind) {
-        case ZoneKind::IceSlick:
-            ellipse(g, z.pos, z.radius, z.radius * 0.72f, Color{135, 215, 252, 95});
-            ellipse(g, z.pos - Vec2{z.radius * 0.12f, z.radius * 0.08f}, z.radius * 0.65f, z.radius * 0.42f,
-                    Color{225, 248, 255, 105});
-            DrawEllipseLines(static_cast<int>(z.pos.x), static_cast<int>(z.pos.y), z.radius, z.radius * 0.72f,
-                             Color{205, 242, 255, 185});
-            break;
-        case ZoneKind::LavaFissure:
-            ellipse(g, z.pos, z.radius * 0.75f, z.radius * 0.52f, Color{38, 18, 16, 180});
-            ellipse(g, z.pos, z.radius * 0.58f, z.radius * 0.38f,
-                    Color{235, static_cast<unsigned char>(85 + 75 * z.charge), 24, 200});
-            if (z.charge > 0.02f) {
-                DrawCircleLinesV(z.pos.to_raylib(), z.radius * 1.45f,
-                                 Color{255, 175, 65, static_cast<unsigned char>(180 * z.charge)});
-                ring(g, z.pos, z.radius * 1.45f * z.charge, Color{255, 220, 120, 210});
-            }
-            break;
-        case ZoneKind::SporeCloud: {
-            float fade = z.max_life > 0.0f ? std::min(1.0f, z.timer / 1.2f) : 1.0f;
-            float pulse = 0.8f + 0.2f * std::sin(t * 3.0f);
-            DrawCircleLinesV(z.pos.to_raylib(), z.radius * pulse,
-                             Color{165, 245, 90, static_cast<unsigned char>(130 * fade)});
-            for (int k = 0; k < 4; ++k) {
-                float a = t * 0.9f + static_cast<float>(k) * 1.57f;
-                Vec2 bp = z.pos + Vec2{std::cos(a), std::sin(a)} * (z.radius * 0.45f);
-                disc(g, bp, 7.0f + 2.0f * std::sin(t * 4.0f + k),
-                     Color{180, 255, 110, static_cast<unsigned char>(135 * fade)});
-            }
-            break;
-        }
-        case ZoneKind::Leyline: {
-            float rot = t * 28.0f;
-            float pulse = 0.65f + 0.35f * std::sin(t * 3.5f);
-            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius, rot, 2.5f, Color{190, 140, 255, 180});
-            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius * 0.62f, -rot * 1.4f, 2.0f, Color{130, 230, 255, 190});
-            text(g, "+35%", z.pos, 18, Color{220, 190, 255, static_cast<unsigned char>(190 * pulse)}, Align::Center,
-                 false);
-            break;
-        }
-        case ZoneKind::Vortex: {
-            float fade = std::min(1.0f, z.timer / 0.6f);
-            disc(g, z.pos, z.radius * 0.65f, Color{24, 12, 42, static_cast<unsigned char>(190 * fade)});
-            for (int r = 0; r < 3; ++r) {
-                float ph = std::fmod(t * 1.5f + static_cast<float>(r) * 0.33f, 1.0f);
-                DrawCircleLinesV(z.pos.to_raylib(), z.radius * (1.0f - ph * 0.7f),
-                                 Color{205, 140, 255, static_cast<unsigned char>(210 * (1.0f - ph) * fade)});
-            }
-            break;
-        }
-        case ZoneKind::TidePool: {
-            float pulse = 0.7f + 0.3f * std::sin(t * 4.0f);
-            ellipse(g, z.pos, z.radius, z.radius * 0.74f, Color{34, 142, 164, 110});
-            DrawEllipseLines(static_cast<int>(z.pos.x), static_cast<int>(z.pos.y), z.radius, z.radius * 0.74f,
-                             Color{90, 245, 240, static_cast<unsigned char>(195 * pulse)});
-            disc(g, z.pos, 10.0f * pulse, Color{160, 255, 250, 210});
-            break;
-        }
-        case ZoneKind::ConveyorLane: {
-            float half_h = std::min(155.0f, z.radius * 2.4f);
-            float top = z.pos.y - half_h;
-            float bot = z.pos.y + half_h;
-            Rectangle tr{z.pos.x - z.radius, top, z.radius * 2.0f, bot - top};
-            DrawRectangleRounded(tr, 0.12f, 4, Color{34, 38, 48, 175});
-            DrawRectangleRec({tr.x, tr.y, 7.0f, tr.height}, Color{72, 76, 88, 220});
-            DrawRectangleRec({tr.x + tr.width - 7.0f, tr.y, 7.0f, tr.height}, Color{72, 76, 88, 220});
-            DrawRectangleRec({tr.x, tr.y, tr.width, 6.0f}, Color{235, 170, 52, 210});
-            DrawRectangleRec({tr.x, tr.y + tr.height - 6.0f, tr.width, 6.0f}, Color{235, 170, 52, 210});
-            DrawRectangleRoundedLinesEx(tr, 0.12f, 4, 2.5f, Color{240, 178, 62, 185});
-            float scroll = std::fmod(t * 95.0f, 38.0f);
-            for (float cy = tr.y + 10.0f + scroll; cy < tr.y + tr.height - 20.0f; cy += 38.0f) {
-                line({z.pos.x - z.radius * 0.56f, cy}, {z.pos.x, cy + 14.0f}, 3.5f, Color{255, 195, 72, 185});
-                line({z.pos.x + z.radius * 0.56f, cy}, {z.pos.x, cy + 14.0f}, 3.5f, Color{255, 195, 72, 185});
-            }
-            break;
-        }
-        case ZoneKind::ForgePad: {
-            float pulse = 0.65f + 0.35f * std::sin(t * 4.0f);
-            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius, t * 20.0f, 2.5f, Color{255, 155, 55, 185});
-            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius * 0.62f, -t * 25.0f, 2.0f, Color{255, 215, 95, 180});
-            text(g, "+FIRE", z.pos, 17, Color{255, 215, 135, static_cast<unsigned char>(200 * pulse)}, Align::Center,
-                 false);
-            break;
-        }
-        case ZoneKind::SoulAltar: {
-            if (z.respawn_t > 0.0f) {
-                disc(g, z.pos, 20.0f, Color{34, 34, 44, 150});
-                DrawCircleLinesV(z.pos.to_raylib(), 22.0f, Color{115, 245, 195, 95});
-                text(g, std::format("{:.0f}s", z.respawn_t), z.pos, 14, Color{150, 220, 195, 180}, Align::Center,
-                     false);
-            } else {
-                float pulse = 0.65f + 0.35f * std::sin(t * 4.5f);
-                DrawCircleLinesV(z.pos.to_raylib(), z.radius,
-                                 Color{115, 248, 198, static_cast<unsigned char>(115 * pulse)});
-                Color ob = z.hit_flash > 0.0f ? WHITE : Color{62, 74, 86, 255};
-                DrawPoly((z.pos + Vec2{0, 6}).to_raylib(), 6, 26.0f, 0, Color{18, 22, 28, 230});
-                DrawPoly(z.pos.to_raylib(), 6, 22.0f, 0, ob);
-                DrawPoly(z.pos.to_raylib(), 4, 11.0f, t * 40.0f, Color{125, 255, 205, 245});
-                if (z.max_hp > 0.0f) {
-                    bar({z.pos.x - 28, z.pos.y - 34, 56, 7}, std::clamp(z.hp / z.max_hp, 0.0f, 1.0f),
-                        Color{120, 255, 200, 255}, Color{0, 0, 0, 165});
-                }
-            }
-            break;
-        }
-        case ZoneKind::ChronoWell: {
-            float rot = t * 24.0f;
-            DrawCircleV(z.pos.to_raylib(), z.radius, Color{65, 175, 235, 34});
-            DrawCircleLinesV(z.pos.to_raylib(), z.radius, Color{115, 225, 255, 195});
-            DrawPolyLinesEx(z.pos.to_raylib(), 8, z.radius * 0.65f, rot, 2.0f, Color{165, 235, 255, 170});
-            text(g, "SLOW", z.pos, 15, Color{185, 245, 255, 185}, Align::Center, false);
-            break;
-        }
-        case ZoneKind::RiftPortal: {
-            float rot = t * 55.0f;
-            disc(g, z.pos, z.radius * 0.52f, Color{24, 10, 44, 210});
-            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius * 0.92f, rot, 3.0f, Color{235, 115, 255, 220});
-            DrawPolyLinesEx(z.pos.to_raylib(), 6, z.radius * 0.58f, -rot * 1.4f, 2.2f, Color{255, 210, 95, 200});
-            break;
-        }
-        case ZoneKind::NapalmPool:
-            break;
-        }
-    }
-    // Pass 2: single batched additive glow pass for all zones!
-    BeginBlendMode(BLEND_ADDITIVE);
-    for (const auto& z : run.zones) {
-        if (!z.active) continue;
-        float t = game.time + z.seed;
-        switch (z.kind) {
-        case ZoneKind::LavaFissure: {
-            float pulse = 0.55f + 0.45f * std::sin(t * 4.0f);
-            if (z.charge > 0.02f) {
-                glow(g, z.pos, z.radius * (1.1f + 0.6f * z.charge),
-                     Color{255, 130, 40, static_cast<unsigned char>(110 + 110 * z.charge)});
-            } else {
-                glow(g, z.pos, z.radius * 0.9f, Color{255, 95, 30, static_cast<unsigned char>(60 * pulse)});
-            }
-            break;
-        }
-        case ZoneKind::SporeCloud: {
-            float fade = z.max_life > 0.0f ? std::min(1.0f, z.timer / 1.2f) : 1.0f;
-            float pulse = 0.8f + 0.2f * std::sin(t * 3.0f);
-            glow(g, z.pos, z.radius * 1.25f * pulse, Color{135, 235, 70, static_cast<unsigned char>(80 * fade)});
-            break;
-        }
-        case ZoneKind::Leyline: {
-            float pulse = 0.65f + 0.35f * std::sin(t * 3.5f);
-            glow(g, z.pos, z.radius * 1.35f, Color{170, 115, 255, static_cast<unsigned char>(85 * pulse)});
-            break;
-        }
-        case ZoneKind::NapalmPool: {
-            float fade = std::min(1.0f, z.timer / 1.0f);
-            glow(g, z.pos, z.radius * 1.3f, Color{255, 90, 150, static_cast<unsigned char>(115 * fade)});
-            glow(g, z.pos, z.radius * 0.75f, Color{255, 185, 70, static_cast<unsigned char>(150 * fade)});
-            break;
-        }
-        case ZoneKind::Vortex: {
-            float fade = std::min(1.0f, z.timer / 0.6f);
-            glow(g, z.pos, z.radius * 1.3f, Color{165, 80, 255, static_cast<unsigned char>(140 * fade)});
-            break;
-        }
-        case ZoneKind::TidePool:
-            glow(g, z.pos, z.radius * 1.15f, Color{75, 235, 230, 68});
-            break;
-        case ZoneKind::ForgePad:
-            glow(g, z.pos, z.radius * 1.25f, Color{255, 145, 45, 82});
-            break;
-        case ZoneKind::SoulAltar:
-            if (z.respawn_t <= 0.0f) glow(g, z.pos, z.radius * 0.9f, Color{110, 245, 195, 65});
-            break;
-        case ZoneKind::ChronoWell:
-            glow(g, z.pos, z.radius * 1.15f, Color{100, 210, 255, 62});
-            break;
-        case ZoneKind::RiftPortal:
-            glow(g, z.pos, z.radius * 1.35f, Color{225, 95, 255, 105});
-            break;
-        case ZoneKind::IceSlick:
-        case ZoneKind::ConveyorLane:
-            break;
-        }
     }
     EndBlendMode();
 }
@@ -2162,6 +1996,8 @@ void render_world(Game& game) {
     draw_backdrop(game, run.theme, game.time);
     draw_stage_zones(game, run);
     draw_night(run.theme);
+
+    draw_abilities_ground(g, run, game.time);
 
     // Tactical carpet-bombing corridor while Airstrike V-Squadron is sweeping overhead!
     if (run.plane_t >= 0.0f) {
@@ -2302,7 +2138,9 @@ void render_world(Game& game) {
     for (const auto& e : run.enemies) {
         if (!e.dead) order.push_back(&e);
     }
-    std::ranges::sort(order, {}, [](const Enemy* e) { return e->pos.y; });
+    // A boss sorts by its feet and then some, so the crowd around it never swallows it.
+    std::ranges::sort(order, {},
+                      [](const Enemy* e) { return e->pos.y + (e->type == EnemyType::Boss ? e->radius * 1.6f : 0.0f); });
     for (const Enemy* e : order) {
         if (e->type == EnemyType::Boss) {
             const BossGenome& gen = e->mini_boss ? run.mini_boss : run.boss;
@@ -2325,17 +2163,25 @@ void render_world(Game& game) {
             if (e->telegraph_t > 0.0f) {
                 // Every wind-up reads the same way: a closing amber ring that says "shoot now".
                 float k = std::clamp(e->telegraph_t / 1.15f, 0.0f, 1.0f);
-                ring(g, e->pos, e->radius * (1.15f + 1.1f * k), Color{255, 220, 90, 235});
-                ring(g, e->pos, e->radius * 1.18f, Color{255, 120, 60, 200});
+                float rad = e->radius * (1.2f + 0.9f * k);
+                DrawRing(e->pos.to_raylib(), rad - 3.0f, rad + 3.0f, 0, 360, 48, Color{255, 226, 110, 235});
+                for (int q = 0; q < 4; ++q) {
+                    float a = static_cast<float>(q) * PI * 0.5f + game.time * 1.4f;
+                    Vec2 d{std::cos(a), std::sin(a)}, n{-d.y, d.x};
+                    Vec2 at = e->pos + d * (rad + 5.0f);
+                    fill_tri(at + n * 13.0f + d * 17.0f, at - n * 13.0f + d * 17.0f, at, Color{255, 240, 170, 255});
+                }
             }
             if (e->plate_timer > 0.0f) {
                 DrawPolyLinesEx(e->pos.to_raylib(), 6, e->radius * 1.32f, game.time * 24.0f, 4.5f,
                                 Color{245, 210, 110, 230});
             }
             if (e->is_clone) {
-                ring(g, e->pos, e->radius * 1.24f, Color{225, 130, 255, 200});
-                text(g, "MIRAGE", e->pos + Vec2{0, -e->radius - 14}, 14, Color{230, 155, 255, 225}, Align::Center,
-                     false);
+                for (int q = 0; q < 3; ++q) {
+                    float y = std::fmod(game.time * 90.0f + static_cast<float>(q) * e->radius * 0.8f, e->radius * 2.4f);
+                    line(e->pos + Vec2{-e->radius, y - e->radius * 1.2f},
+                         e->pos + Vec2{e->radius, y - e->radius * 1.2f}, 4.0f, Color{230, 160, 255, 90});
+                }
             }
             continue;
         }
@@ -2377,6 +2223,7 @@ void render_world(Game& game) {
         }
     }
 
+    draw_abilities_air(g, run, game.time);
     for (const auto& b : run.boss_deaths) draw_boss_death(game, run, b);
     for (const auto& gate : run.gates) draw_gate(game, gate);
     for (const Enemy* e : order) {

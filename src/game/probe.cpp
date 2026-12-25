@@ -39,13 +39,14 @@ struct Scenario {
     float seconds{30.0f};
 };
 
-Metrics fight(Game& game, const MetaProgress& meta, const Setup& before_start, const Setup& after_start, Scenario sc) {
+Metrics fight_once(Game& game, const MetaProgress& meta, const Setup& before_start, const Setup& after_start,
+                   Scenario sc, uint64_t seed) {
     game.meta = meta;
     if (before_start) before_start(game);
     game.request = {2, false};
     start_run(game);
     auto& run = *game.run;
-    run.rng = Rng{424242};
+    run.rng = Rng{seed};
     run.phase = WavePhase::Fighting;
     run.wave = 3;
     run.director = false;
@@ -124,6 +125,28 @@ Metrics fight(Game& game, const MetaProgress& meta, const Setup& before_start, c
     m.hero_charge = run.rage + run.salama_charge + run.ali_charge;
     m.xp_earned = total_xp + run.xp;
     return m;
+}
+
+// One fight is noisy enough to flip a close comparison, so every arm is the mean of three.
+Metrics fight(Game& game, const MetaProgress& meta, const Setup& before_start, const Setup& after_start, Scenario sc) {
+    constexpr int SEEDS = 3;
+    Metrics sum;
+    for (int i = 0; i < SEEDS; ++i) {
+        Metrics m = fight_once(game, meta, before_start, after_start, sc, 424242u + static_cast<uint64_t>(i) * 7919u);
+        sum.damage += m.damage / SEEDS;
+        sum.wall_lost += m.wall_lost / SEEDS;
+        sum.wall_max = m.wall_max;
+        sum.hero_charge += m.hero_charge / static_cast<float>(SEEDS);
+        sum.kills += m.kills;
+        sum.coins += m.coins;
+        sum.soldiers += m.soldiers;
+        sum.squad_types = m.squad_types;
+        sum.gate_value += m.gate_value;
+        sum.rerolls = m.rerolls;
+        sum.start_coins = m.start_coins;
+        sum.xp_earned += m.xp_earned;
+    }
+    return sum;
 }
 
 Setup give_card(CardId id) {
@@ -284,7 +307,9 @@ int run_probe() {
             game.request = {2, false};
             start_run(game);
             auto& run = *game.run;
-            run.rng = Rng{424242};
+            static const uint64_t seed =
+        std::getenv("LS_SEED") ? std::strtoull(std::getenv("LS_SEED"), nullptr, 10) : 424242;
+    run.rng = Rng{seed};
             run.phase = WavePhase::Fighting;
             run.wave = 3;
             run.soldiers = 20;
@@ -326,6 +351,19 @@ int run_probe() {
             fight(game, meta, nullptr,
                   give_cards({CardId::ShockwaveRounds, CardId::ShockwaveRounds, CardId::ShockwaveRounds}), normal);
         report("PULSE ROUNDS LV3>LV1", "damage", s1.damage, s3.damage);
+    }
+
+    std::printf("\n== abilities and their evolutions\n");
+    for (auto [ability, evolved] :
+         {std::pair{CardId::Skyfall, CardId::Armageddon}, std::pair{CardId::SawDrone, CardId::Buzzstorm},
+          std::pair{CardId::FrostOrb, CardId::WinterStar}, std::pair{CardId::GravityWell, CardId::BlackHole},
+          std::pair{CardId::Minefield, CardId::Doomfield}, std::pair{CardId::WolfPack, CardId::AlphaPack}}) {
+        Metrics l1 = fight(game, meta, nullptr, give_card(ability), normal);
+        Metrics l3 = fight(game, meta, nullptr, give_cards({ability, ability, ability}), normal);
+        Metrics ev = fight(game, meta, nullptr, give_cards({ability, ability, ability, evolved}), normal);
+        report(card_def(ability).name, "damage", base.damage, l1.damage);
+        report(card_def(ability).name, "lv3 vs lv1", l1.damage, l3.damage);
+        report(card_def(evolved).name, "vs lv3", l3.damage, ev.damage);
     }
 
     std::printf("\n== armory upgrades\n");

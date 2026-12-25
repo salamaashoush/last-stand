@@ -2,6 +2,7 @@
 #include "game/cards.hpp"
 #include "game/oaths.hpp"
 #include "game/ranks.hpp"
+#include "game/skills.hpp"
 #include "game/turrets.hpp"
 #include "game/units.hpp"
 #include <algorithm>
@@ -221,6 +222,8 @@ struct MetaProgress {
     OathMask sworn{0};
     std::array<int, MAX_STAGE + 1> best_oaths{};
     long long last_challenge_day{-1};
+    SkillMask skills{0};
+    std::array<int, HERO_COUNT> hero_casts{};
 
     int level(MetaId id) const { return levels[static_cast<size_t>(id)]; }
 
@@ -435,6 +438,20 @@ struct MetaProgress {
         return reached;
     }
 
+    // One point per rank gained, one per two stars.
+    int skill_points() const { return (rank - 1) + total_stars() / 2 - skill_points_spent(skills); }
+    bool can_learn(Skill s) const {
+        return !has_skill(skills, s) && skill_reachable(skills, s) && skill_points() >= skill_def(s).cost;
+    }
+    bool learn(Skill s) {
+        if (!can_learn(s)) return false;
+        skills |= 1u << static_cast<int>(s);
+        return true;
+    }
+    // Points come back in full, so trying another branch costs nothing.
+    void reset_skills() { skills = 0; }
+    int hero_lv(int hero) const { return hero_level(hero_casts[static_cast<size_t>(hero)]); }
+
     bool oaths_unlocked() const { return stat(Lifetime::StagesCleared) >= 2; }
 
     bool record_oaths(int stage, int count) {
@@ -496,6 +513,8 @@ struct MetaProgress {
         s.wall_max *= 1.0f + 0.2f * static_cast<float>(level(MetaId::Fortress));
         s.turret_damage_mult *= 1.0f + 0.15f * static_cast<float>(level(MetaId::TurretTech));
         s.ability_charge_mult *= 1.0f + 0.12f * static_cast<float>(level(MetaId::Commander));
+        if (has_skill(skills, Skill::DeadlyFocus)) s.crit_chance += 0.10f;
+        if (has_skill(skills, Skill::SixthSlot)) s.ability_slots = 6;
         return s;
     }
 };

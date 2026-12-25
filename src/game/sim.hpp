@@ -23,6 +23,8 @@ int reroll_cost(const Run& run);
 int overdrive_cost(const Run& run);
 void overdrive_turret(Game& game, int slot);
 bool boss_has_final_phase(const Run& run);
+Vec2 saw_position(const Run& run, int index);
+int saw_count(const Run& run);
 // Where a careful player would stand: as close to `want_x` as incoming strikes allow.
 float safest_squad_x(const Run& run, float want_x);
 int wall_tier(const Run& run);

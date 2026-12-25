@@ -38,6 +38,8 @@ inline std::string serialize_meta(const MetaProgress& m) {
     j["sworn"] = m.sworn;
     j["best_oaths"] = m.best_oaths;
     j["last_challenge_day"] = m.last_challenge_day;
+    j["skills"] = m.skills;
+    j["hero_casts"] = m.hero_casts;
     return j.dump();
 }
 
@@ -75,9 +77,13 @@ inline MetaProgress deserialize_meta(const std::string& text) {
     m.sworn = j.value("sworn", 0u) & ((1u << OATH_COUNT) - 1u);
     read_array(j, "best_oaths", m.best_oaths);
     m.last_challenge_day = j.value("last_challenge_day", -1LL);
+    m.skills = j.value("skills", 0u) & ((1u << SKILL_COUNT) - 1u);
+    read_array(j, "hero_casts", m.hero_casts);
+    for (auto& h : m.hero_casts) h = std::max(0, h);
     for (size_t i = 0; i < m.levels.size(); ++i) {
         m.levels[i] = std::clamp(m.levels[i], 0, META_DEFS[i].max_level);
     }
+    if (m.skill_points() < 0) m.skills = 0;
     return m;
 }
 

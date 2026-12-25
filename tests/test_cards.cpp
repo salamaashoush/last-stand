@@ -66,3 +66,43 @@ TEST_CASE("new evolutions unlock from their pairs and grant their effects", "[ca
     CHECK(fx.grant_shield);
     CHECK(s.aegis_wall);
 }
+
+TEST_CASE("a finished recipe is always offered", "[cards]") {
+    Rng rng{21};
+    for (int i = 0; i < 200; ++i) {
+        RunStats s;
+        for (int k = 0; k < 3; ++k) apply_card(s, CardId::Skyfall);
+        apply_card(s, CardId::HeavyRounds);
+        auto offer = roll_cards(s, rng);
+        CHECK(offer[0] == CardId::Armageddon);
+    }
+}
+
+TEST_CASE("full slots only offer cards already owned, evolutions and instants", "[cards]") {
+    Rng rng{33};
+    RunStats s;
+    for (auto id : {CardId::Cryo, CardId::Explosive, CardId::Skyfall, CardId::SawDrone, CardId::WolfPack})
+        apply_card(s, id);
+    for (auto id : {CardId::Multishot, CardId::RapidFire, CardId::Piercing, CardId::Critical, CardId::Fortify})
+        apply_card(s, id);
+    CHECK(s.slots_used(CardKind::Ability) == 5);
+    CHECK_FALSE(card_available(s, CardId::Minefield));
+    for (int i = 0; i < 300; ++i) {
+        for (auto id : roll_cards(s, rng)) {
+            CardKind k = card_kind(id);
+            CHECK((s.level_of(id) > 0 || k == CardKind::Instant || k == CardKind::Evolution));
+        }
+    }
+    s.ability_slots = 6;
+    CHECK(card_available(s, CardId::Minefield));
+}
+
+TEST_CASE("every ability has an evolution and the hint fires on the last ingredient", "[cards]") {
+    for (const auto& d : CARD_DEFS) {
+        if (card_kind(d.id) == CardKind::Ability) CHECK(evolution_for(d.id) != CardId::Count);
+    }
+    RunStats s;
+    for (int k = 0; k < 3; ++k) apply_card(s, CardId::WolfPack);
+    CHECK(completes_evolution(s.card_levels, CardId::Adrenaline));
+    CHECK_FALSE(completes_evolution(s.card_levels, CardId::Plunder));
+}

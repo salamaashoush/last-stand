@@ -8,6 +8,7 @@
 #include "game/gates.hpp"
 #include "game/oaths.hpp"
 #include "game/relics.hpp"
+#include "game/skills.hpp"
 #include "game/theme.hpp"
 #include "game/units.hpp"
 #include <array>
@@ -426,6 +427,52 @@ struct Banner {
     bool slim{false}; // a caption, not a curtain: used for things that happen every few seconds
 };
 
+struct SkyRock {
+    Vec2 target{};
+    float t{};
+    float radius{};
+    float damage{};
+};
+
+struct IceOrb {
+    Vec2 pos{};
+    float life{};
+    float spit{};
+    float spin{};
+};
+
+struct Well {
+    Vec2 pos{};
+    float t{};
+    float tick{};
+    float radius{};
+};
+
+struct Mine {
+    Vec2 pos{};
+    float arm{0.6f};
+    float seed{};
+};
+
+struct Wolf {
+    Vec2 pos{};
+    Vec2 vel{};
+    float life{};
+    float bite{};
+    float gait{};
+    bool alpha{false};
+};
+
+struct Abilities {
+    std::array<float, CARD_COUNT> cd{};
+    std::vector<SkyRock> rocks;
+    std::vector<IceOrb> orbs;
+    std::vector<Well> wells;
+    std::vector<Mine> mines;
+    std::vector<Wolf> wolves;
+    float saw_tick{};
+};
+
 struct RunStatsTally {
     int kills{};
     int bosses{};
@@ -436,6 +483,7 @@ struct RunStatsTally {
     int cards_taken{};
     int max_combo{};
     int breaks{};
+    std::array<int, HERO_COUNT> hero_casts{};
     int dodges{};
     float time{};
     double damage_dealt{};
@@ -468,6 +516,11 @@ struct Run {
     double wave_damage_start{};
 
     RunStats stats;
+    Abilities abil;
+    SkillMask skills{0};
+    std::array<int, HERO_COUNT> hero_lv{1, 1, 1};
+    float evolve_t{};
+    CardId evolved{CardId::Count};
     SquadSynergies synergies;
     float turret_cost_mult{1.0f};
     float xp_gain_mult{1.0f};

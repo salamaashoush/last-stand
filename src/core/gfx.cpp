@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <rlgl.h>
 #include <string>
 #include <vector>
 
@@ -131,7 +132,25 @@ void ring(const Gfx& g, Vec2 p, float r, Color c) {
 }
 
 void line(Vec2 a, Vec2 b, float w, Color c) {
-    DrawLineEx(a.to_raylib(), b.to_raylib(), w, c);
+    // Drawn as a textured quad: raylib's own line switches primitive mode, which would split the
+    // batch every time a sprite mixes lines with discs.
+    Vec2 d = b - a;
+    float len = d.length();
+    if (len < 0.001f || w <= 0.0f) return;
+    Vec2 n{-d.y / len * w * 0.5f, d.x / len * w * 0.5f};
+    Texture2D t = GetShapesTexture();
+    Rectangle s = GetShapesTextureRectangle();
+    float u = (s.x + s.width * 0.5f) / static_cast<float>(t.width);
+    float v = (s.y + s.height * 0.5f) / static_cast<float>(t.height);
+    rlSetTexture(t.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(c.r, c.g, c.b, c.a);
+    for (Vec2 p : {a - n, a + n, b + n, b - n}) {
+        rlTexCoord2f(u, v);
+        rlVertex2f(p.x, p.y);
+    }
+    rlEnd();
+    rlSetTexture(0);
 }
 
 namespace {

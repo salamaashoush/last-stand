@@ -40,10 +40,12 @@ void autopilot_update(Game& game, float dt) {
                 return;
             }
             int best = 0;
+            auto worth = [&](int i) {
+                CardId id = run.offer[static_cast<size_t>(i)];
+                return static_cast<int>(card_def(id).rarity) + (completes_evolution(run.stats.card_levels, id) ? 2 : 0);
+            };
             for (int i = 0; i < run.offer_count; ++i) {
-                if (card_def(run.offer[static_cast<size_t>(i)]).rarity >
-                    card_def(run.offer[static_cast<size_t>(best)]).rarity)
-                    best = i;
+                if (worth(i) > worth(best)) best = i;
             }
             pick_card(game, best);
         }
@@ -173,6 +175,7 @@ void autopilot_spend(Game& game) {
             }
         }
     }
+    for (const auto& s : SKILL_DEFS) m.learn(s.id);
     game.save();
 }
 
