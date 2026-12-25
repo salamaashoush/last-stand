@@ -38,10 +38,10 @@ inline int add_step(int soldiers) {
     return std::max(1, soldiers / 30);
 }
 
-// Shooting can lift a blue add gate to at most +30% of the squad, so growth stays a reward
-// rather than an exponential that outruns every enemy curve.
+// Shooting can lift a blue add gate to at most +30% of a small squad and +10% of a crowd, so
+// growth stays a reward rather than an exponential that outruns every enemy curve.
 inline int add_cap(int soldiers) {
-    return std::max(3, soldiers * 3 / 10);
+    return std::max(3, std::min(soldiers * 3 / 10, 12 + soldiers / 10));
 }
 
 // Returns true when the gate's displayed value changed.
@@ -162,7 +162,7 @@ inline std::vector<GateState> roll_gate_row(Rng& rng, int wave, int soldiers, in
             else
                 g.kind = GateKind::Turret;
             g.value = g.red ? -rng.range(4, 10) : -rng.range(2, 8);
-        } else if (rng.chance(0.14f)) {
+        } else if (rng.chance(soldiers > 200 ? 0.02f : soldiers > 80 ? 0.05f : 0.14f)) {
             g.kind = GateKind::Mul;
             g.value = g.red ? -2 : (rng.chance(0.4f) ? 2 : 1);
         } else if (g.red) {

@@ -29,8 +29,12 @@ void autopilot_update(Game& game, float dt) {
         pick_timer += dt;
         if (pick_timer > 0.6f) {
             pick_timer = 0.0f;
+            if (run.pick_kind == PickKind::Relic) {
+                pick_card(game, 0);
+                return;
+            }
             int best = 0;
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < run.offer_count; ++i) {
                 if (card_def(run.offer[static_cast<size_t>(i)]).rarity >
                     card_def(run.offer[static_cast<size_t>(best)]).rarity)
                     best = i;
@@ -103,6 +107,15 @@ void autopilot_update(Game& game, float dt) {
         run.squad_target_x = threat_x / threat_w;
     }
 
+    // LS_NODODGE stands still under boss strikes, to measure how much dodging is worth.
+    static const bool dodges = std::getenv("LS_NODODGE") == nullptr;
+    if (dodges) run.squad_target_x = safest_squad_x(run, run.squad_target_x);
+    if (run.boss_alive()) {
+        for (int s = 0; s < TURRET_SLOTS; ++s) {
+            if (run.coins > overdrive_cost(run) * 2) overdrive_turret(game, s);
+        }
+    }
+
     // Smart tactical formation switching: Wedge against bosses, Guard when wall is low, Line otherwise.
     Formation want_form = run.wall_hp < run.stats.wall_max * 0.45f ? Formation::Guard
                           : run.boss_alive()                       ? Formation::Wedge
@@ -173,9 +186,10 @@ void autopilot_log_result(const Game& game) {
     if (!autopilot_enabled()) return;
     const auto& r = game.result;
     TraceLog(LOG_INFO,
-             "AP result stage=%d won=%d waves=%d stars=%d gems=%d kills=%d max_soldiers=%d bosses=%d total_gems=%d",
+             "AP result stage=%d won=%d waves=%d stars=%d gems=%d kills=%d max_soldiers=%d bosses=%d breaks=%d "
+             "dodges=%d time=%.0f low=%.2f rank=%d total_gems=%d",
              r.stage, r.won ? 1 : 0, r.waves_cleared, r.stars, r.gems, r.tally.kills, r.tally.max_soldiers,
-             r.tally.bosses, game.meta.gems);
+             r.tally.bosses, r.tally.breaks, r.tally.dodges, r.tally.time, r.wall_low, game.meta.rank, game.meta.gems);
 }
 
 } // namespace ls
@@ -191,10 +205,14 @@ int run_headless(int runs) {
         int v = std::clamp(std::atoi(ds), 0, static_cast<int>(DifficultyMode::Count) - 1);
         diff = static_cast<DifficultyMode>(v);
     }
+    OathMask oaths = 0;
+    if (const char* os = std::getenv("LS_OATHS")) oaths = static_cast<OathMask>(std::atoi(os));
+    uint64_t seed = std::getenv("LS_SEED") ? std::strtoull(std::getenv("LS_SEED"), nullptr, 10) : 1;
     MetaProgress start_meta = game.meta;
     for (int i = 0; i < runs; ++i) {
         if (std::getenv("LS_REPEAT")) game.meta = start_meta;
-        game.request = {stage, false, diff};
+        game.request = {stage, false, diff, oaths};
+        game.request.seed = seed * 7919u + static_cast<uint64_t>(i) * 104729u + 1u;
         start_run(game);
         constexpr float dt = 1.0f / 60.0f;
         int steps = 0;

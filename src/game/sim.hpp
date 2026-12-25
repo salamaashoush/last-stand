@@ -19,6 +19,12 @@ void trigger_salama(Game& game);
 void cycle_formation(Game& game);
 void repair_wall(Game& game);
 int repair_cost(const Run& run);
+int reroll_cost(const Run& run);
+int overdrive_cost(const Run& run);
+void overdrive_turret(Game& game, int slot);
+bool boss_has_final_phase(const Run& run);
+// Where a careful player would stand: as close to `want_x` as incoming strikes allow.
+float safest_squad_x(const Run& run, float want_x);
 int wall_tier(const Run& run);
 float squad_power_estimate(const Run& run);
 

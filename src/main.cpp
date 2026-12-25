@@ -43,6 +43,7 @@ void capture_if_requested(ls::Game& game) {
     next = game.time + every;
     Image img = LoadImageFromTexture(game.canvas.texture);
     ImageFlipVertical(&img);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
     std::string path = std::string(dir) + "/shot_" + std::to_string(index++) + ".png";
     ExportImage(img, path.c_str());
     UnloadImage(img);
@@ -184,7 +185,11 @@ int main() {
         game->meta.unlocked_stage = 6;
         game->meta.unit_levels = {4, 2, 0, 1, 0, 0, 2, 0};
         game->meta.loadout = {0, 1, 3, 6};
+        // LS_PAGES="16 24" renders only those sheets.
+        const char* only = std::getenv("LS_PAGES");
+        std::string wanted = only ? std::string(" ") + only + " " : "";
         for (int page = 0; page < ls::gallery_page_count(); ++page) {
+            if (only && wanted.find(" " + std::to_string(page) + " ") == std::string::npos) continue;
             game->input = {};
             ls::gallery_prepare(*game, page);
             ls::begin_canvas(game->canvas, game->canvas_scale);
@@ -199,6 +204,7 @@ int main() {
             UnloadImage(img);
         }
         ls::unload_ground();
+        game->bloom.unload();
         game->gfx.unload();
         UnloadRenderTexture(game->canvas);
         game.reset();
@@ -215,6 +221,7 @@ int main() {
     game->save();
     ls::unload_ground();
     game->sound.cleanup();
+    game->bloom.unload();
     game->gfx.unload();
     UnloadRenderTexture(game->canvas);
     game.reset();

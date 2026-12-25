@@ -32,6 +32,12 @@ inline std::string serialize_meta(const MetaProgress& m) {
     j["sfx_volume"] = m.sfx_volume;
     j["tutorial_done"] = m.tutorial_done;
     j["difficulty"] = static_cast<int>(m.difficulty);
+    j["rank"] = m.rank;
+    j["rank_xp"] = m.rank_xp;
+    j["relics_found"] = m.relics_found;
+    j["sworn"] = m.sworn;
+    j["best_oaths"] = m.best_oaths;
+    j["last_challenge_day"] = m.last_challenge_day;
     return j.dump();
 }
 
@@ -63,6 +69,12 @@ inline MetaProgress deserialize_meta(const std::string& text) {
     int diff = std::clamp(j.value("difficulty", static_cast<int>(DifficultyMode::Veteran)), 0,
                           static_cast<int>(DifficultyMode::Count) - 1);
     m.difficulty = static_cast<DifficultyMode>(diff);
+    m.rank = std::clamp(j.value("rank", 1), 1, MAX_RANK);
+    m.rank_xp = std::max(0, j.value("rank_xp", 0));
+    m.relics_found = j.value("relics_found", 0u);
+    m.sworn = j.value("sworn", 0u) & ((1u << OATH_COUNT) - 1u);
+    read_array(j, "best_oaths", m.best_oaths);
+    m.last_challenge_day = j.value("last_challenge_day", -1LL);
     for (size_t i = 0; i < m.levels.size(); ++i) {
         m.levels[i] = std::clamp(m.levels[i], 0, META_DEFS[i].max_level);
     }

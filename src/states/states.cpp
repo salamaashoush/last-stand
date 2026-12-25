@@ -712,6 +712,7 @@ void PlayingState::update(Game& game, float dt) {
 void PlayingState::render(Game& game) {
     if (!game.run) return;
     render_world(game);
+    game.bloom.apply(game.canvas, game.canvas_scale, game.touch_ui);
     render_hud(game);
 }
 

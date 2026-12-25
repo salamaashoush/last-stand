@@ -135,7 +135,7 @@ inline float xp_mult(int wave) {
 }
 
 inline int xp_for_level(int level) {
-    return 25 + 15 * level + 3 * level * level;
+    return 25 + 15 * level + 3 * level * level + level * level * level / 8;
 }
 
 inline int gems_for_run(int stage, int waves_cleared, int bosses_killed, bool won) {

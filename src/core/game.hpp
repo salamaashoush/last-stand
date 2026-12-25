@@ -1,4 +1,5 @@
 #pragma once
+#include "core/bloom.hpp"
 #include "core/constants.hpp"
 #include "core/gfx.hpp"
 #include "core/state_machine.hpp"
@@ -26,6 +27,9 @@ struct RunRequest {
     int stage{1};
     bool endless{false};
     DifficultyMode difficulty{DifficultyMode::Veteran};
+    OathMask oaths{0};
+    bool daily{false};
+    uint64_t seed{0};
 };
 
 struct RunResult {
@@ -39,6 +43,15 @@ struct RunResult {
     int new_stars{0};
     bool new_unlock{false};
     std::vector<std::string> unlocks;
+    std::vector<ChestPrize> chest;
+    float wall_low{1.0f};
+    OathMask oaths{0};
+    bool daily{false};
+    bool new_oath_record{false};
+    int rank_before{1};
+    int rank_xp_before{0};
+    int rank_xp{0};
+    std::vector<int> rank_ups;
     RunStatsTally tally;
 };
 
@@ -53,6 +66,7 @@ struct Game {
     AssetManager assets;
     SoundManager sound;
     Gfx gfx;
+    Bloom bloom;
     MetaProgress meta;
     std::unique_ptr<Run> run;
     RunRequest request;

@@ -3,8 +3,11 @@
 #include "core/rng.hpp"
 #include "core/types.hpp"
 #include "game/balance.hpp"
+#include "game/boss_patterns.hpp"
 #include "game/cards.hpp"
 #include "game/gates.hpp"
+#include "game/oaths.hpp"
+#include "game/relics.hpp"
 #include "game/theme.hpp"
 #include "game/units.hpp"
 #include <array>
@@ -139,6 +142,10 @@ struct Enemy {
     float recent_dmg{};
     float power_cds[4]{};
     int combo_next{-1};
+    float poise{};
+    float poise_max{1.0f};
+    float broken_t{};
+    float rally_t{};
 };
 
 struct Bullet {
@@ -270,6 +277,7 @@ struct BossBeam {
     float dps{45.0f};
     Color color{255, 80, 160, 255};
     bool alive{true};
+    float squad_tick{};
 };
 
 struct Shell {
@@ -310,6 +318,8 @@ struct Acid {
     Vec2 vel{};
     float damage{};
     bool alive{true};
+    bool deck{false}; // clears the wall and lands among the soldiers
+    float land_x{};
 };
 
 struct Bolt {
@@ -397,7 +407,13 @@ struct Turret {
     float flame_timer{};
     float jam_timer{};
     int target{-1};
+    float overdrive_t{};
 };
+
+enum class PickKind : uint8_t { Card, Relic };
+
+// The horde breathes: pressure builds, peaks, then eases off before the next push.
+enum class Pace : uint8_t { Build, Peak, Relax };
 
 enum class WavePhase : uint8_t { Intro, Fighting, Break, Won, Lost };
 
@@ -418,6 +434,8 @@ struct RunStatsTally {
     int max_soldiers{};
     int cards_taken{};
     int max_combo{};
+    int breaks{};
+    int dodges{};
     float time{};
     double damage_dealt{};
     double wall_damage_taken{};
@@ -446,7 +464,7 @@ struct Run {
     float start_power{100.0f};
     int threat_tier{0};
     float wall_damage_rate{};
-    float wave_wall_start{};
+    double wave_damage_start{};
 
     RunStats stats;
     SquadSynergies synergies;
@@ -471,6 +489,7 @@ struct Run {
     int shown_soldiers{0};
 
     float wall_hp{1000};
+    float wall_low{1.0f}; // lowest share of wall HP seen this run; stars are scored on it
     float wall_shield{0};
     float wall_shield_max{0};
     float wall_flash{};
@@ -483,6 +502,18 @@ struct Run {
     bool picking{false};
     float pick_anim{};
     std::array<CardId, 3> offer{};
+    int offer_count{3};
+    PickKind pick_kind{PickKind::Card};
+    std::vector<RelicId> relic_offer;
+    bool relic_pending{false};
+    std::array<bool, RELIC_COUNT> relics{};
+    std::vector<RelicId> relic_order;
+    bool phoenix_used{false};
+    OathMask oaths{0};
+    bool daily{false};
+    int rank{1};
+    int coin_rerolls{};
+    int overdrives{};
     int rerolls{};
     float airstrike_cd{8.0f};
     float rage{};
@@ -511,6 +542,19 @@ struct Run {
     std::vector<BossBeam> boss_beams;
     std::vector<BossMeteor> boss_meteors;
     std::vector<EmpBolt> emp_bolts;
+    std::vector<DeckStrike> strikes;
+    float strike_loss{0.3f};
+    Color strike_color{255, 80, 60, 255};
+    float web_t{};
+    float dodge_cd{};
+    float squad_hit_t{};
+    Pace pace{Pace::Build};
+    float pace_t{};
+    float intensity{};
+    float calm_t{};
+    int strike_teams{};
+    float boss_intro_t{};
+    bool boss_intro_mini{false};
     std::string boss_casting;
     float boss_casting_t{0.0f};
 
@@ -559,6 +603,8 @@ struct Run {
     std::vector<Decal> pending_decals;
 
     Rng rng{0xC0FFEEull};
+
+    bool has_relic(RelicId id) const { return relics[static_cast<size_t>(id)]; }
 
     bool boss_alive() const {
         for (const auto& e : enemies)

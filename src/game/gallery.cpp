@@ -327,22 +327,20 @@ void page_themes(Game& game, int set) {
 
 void page_bosses(Game& game, bool act_two = false) {
     backdrop(act_two ? "CAMPAIGN BOSSES ACT III-IV  (Stages 11-20)" : "CAMPAIGN BOSSES ACT I-II  (Stages 1-10)");
-    const int keys_a[8] = {1, 2, 3, 4, 6, 7, 8, 10};
-    const int keys_b[8] = {11, 12, 13, 15, 16, 18, 19, 20};
-    const int* keys = act_two ? keys_b : keys_a;
-    for (int i = 0; i < 8; ++i) {
-        Theme th = make_theme(keys[i]);
-        BossGenome gen = make_boss(keys[i], false);
+    for (int i = 0; i < 10; ++i) {
+        int key = i + (act_two ? 11 : 1);
+        Theme th = make_theme(key);
+        BossGenome gen = make_boss(key, false);
         float x = 190.0f + static_cast<float>(i % 2) * 340.0f;
-        float y = 188.0f + static_cast<float>(i / 2) * 290.0f;
-        draw_boss(game.gfx, gen, th.biome, {x, y}, 70, 0.3f, 0, i == 7, game.time, i == 2 ? 0.8f : 0.0f, i == 7);
-        text_fit(game.gfx, std::format("S{}: {}", keys[i], gen.name), {x, y + 114}, 19, 320, Color{255, 200, 120, 255});
+        float y = 158.0f + static_cast<float>(i / 2) * 236.0f;
+        draw_boss(game.gfx, gen, th.biome, {x, y}, 62, 0.3f, 0, false, game.time, i == 2 ? 0.8f : 0.0f, i == 9);
+        text_fit(game.gfx, std::format("S{}: {}", key, gen.name), {x, y + 92}, 19, 320, Color{255, 200, 120, 255});
         std::string powers;
         for (int k = 0; k < gen.power_count; ++k) {
             if (k) powers += " + ";
             powers += boss_power_name(gen.powers[static_cast<size_t>(k)]);
         }
-        text_fit(game.gfx, powers, {x, y + 138}, 14, 320, LABEL, false);
+        text_fit(game.gfx, powers, {x, y + 112}, 14, 320, LABEL, false);
     }
 }
 
@@ -544,14 +542,62 @@ MissionsState g_missions;
 
 } // namespace
 
+// One full battlefield per campaign stage: its ground, its wall, its own mix of enemies and boss.
+void prepare_stage_sheet(Game& game, int stage) {
+    game.request = {stage, false, DifficultyMode::Veteran};
+    game.request.seed = static_cast<uint64_t>(stage) * 31u + 7u;
+    start_run(game);
+    auto& run = *game.run;
+    run.phase = WavePhase::Fighting;
+    run.wave = 9;
+    run.hint_timer = 0.0f;
+    run.banner.timer = 0.0f;
+    run.soldiers = 24;
+    run.squad = {UnitType::Rifleman,  UnitType::Gunner, UnitType::Shotgunner, UnitType::Sniper,
+                 UnitType::Grenadier, UnitType::Flamer, UnitType::Cryo,       UnitType::Volt};
+    run.shown_soldiers = visible_soldiers(run.soldiers);
+    for (int i = 0; i < MAX_VISIBLE_SOLDIERS; ++i)
+        run.soldier_off_cur[static_cast<size_t>(i)] = soldier_offset(i, run.shown_soldiers, run.formation);
+    run.turrets = {Turret{TurretType::Cannon, 3}, Turret{TurretType::Tesla, 5}, Turret{TurretType::Frost, 3},
+                   Turret{TurretType::Missile, 5}};
+    build_ground(game, run.theme);
+    Rng rng{static_cast<uint64_t>(stage) * 11u + 5u};
+    auto spawns = build_wave(stage, 9, rng);
+    for (size_t i = 0; i < spawns.size() && run.enemies.size() < 30; i += std::max<size_t>(1, spawns.size() / 30)) {
+        Enemy e;
+        e.type = spawns[i].type;
+        auto st = base_stats(e.type);
+        e.radius = st.radius;
+        e.hp = e.max_hp = 100.0f;
+        e.pos = {spawns[i].x, rng.uniform(330.0f, 930.0f)};
+        e.anim = rng.uniform(0, 9);
+        run.enemies.push_back(e);
+    }
+    Enemy boss;
+    boss.type = EnemyType::Boss;
+    boss.radius = 82.0f;
+    boss.pos = {VIRTUAL_W * 0.5f, 270.0f};
+    boss.hp = 700.0f;
+    boss.max_hp = 1000.0f;
+    boss.poise = 0.6f;
+    run.enemies.push_back(boss);
+    game.time = 3.0f + static_cast<float>(stage) * 0.37f;
+    run.time = game.time;
+    for (int i = 0; i < 26; ++i) gallery_step_full(game, 1.0f / 60.0f);
+}
+
 int gallery_page_count() {
-    return 27;
+    return 27 + MAX_STAGE;
 }
 
 // Everything that renders into an offscreen target (ground textures, decals) happens here,
 // before the caller binds the canvas, because raylib texture modes cannot nest.
 void gallery_prepare(Game& game, int page) {
     game.meta.last_daily_day = today_index();
+    if (page >= 27) {
+        prepare_stage_sheet(game, page - 26);
+        return;
+    }
     if (page == 6 || page == 16 || page == 23) {
         int set = page == 6 ? 0 : page == 16 ? 1 : 2;
         for (int k : THEME_SAMPLES[set]) build_ground(game, make_theme(k));
@@ -683,12 +729,17 @@ void gallery_prepare(Game& game, int page) {
         g_missions.enter(game);
         break;
     case 12:
-        game.result = {true, false,
-                       1,    DifficultyMode::Veteran,
-                       10,   3,
-                       180,  3,
-                       true, {"NEW TURRET: TESLA", "NEW WEAPON: GUNNER", "SQUAD SLOT 2 UNLOCKED!"},
-                       {}};
+        game.result = {};
+        game.result.won = true;
+        game.result.waves_cleared = 10;
+        game.result.stars = 3;
+        game.result.gems = 180;
+        game.result.new_stars = 3;
+        game.result.new_unlock = true;
+        game.result.unlocks = {"NEW TURRET: TESLA", "NEW WEAPON: GUNNER", "SQUAD SLOT 2 UNLOCKED!"};
+        game.result.chest = {{"GUNNER LV 2", 0, UnitType::Gunner, false}, {"42 GEMS", 42, UnitType::Count, false}};
+        game.result.rank_xp = 260;
+        game.result.rank_ups = {2};
         game.result.tally.kills = 1423;
         game.result.tally.max_soldiers = 211;
         game.result.tally.max_combo = 64;
@@ -704,6 +755,12 @@ void gallery_prepare(Game& game, int page) {
 }
 
 void render_gallery(Game& game, int page) {
+    if (page >= 27) {
+        render_world(game);
+        game.bloom.apply(game.canvas, game.canvas_scale, false);
+        render_hud(game);
+        return;
+    }
     switch (page) {
     case 0:
         page_enemies(game);
@@ -743,6 +800,7 @@ void render_gallery(Game& game, int page) {
         break;
     case 26:
         render_world(game);
+        game.bloom.apply(game.canvas, game.canvas_scale, false);
         render_hud(game);
         break;
     case 18:
@@ -798,6 +856,7 @@ void render_gallery(Game& game, int page) {
     case 8:
     case 9:
         render_world(game);
+        game.bloom.apply(game.canvas, game.canvas_scale, false);
         render_hud(game);
         break;
     case 10:
@@ -819,6 +878,7 @@ void render_gallery(Game& game, int page) {
         break;
     case 15:
         render_world(game);
+        game.bloom.apply(game.canvas, game.canvas_scale, false);
         render_hud(game);
         game.paused = false;
         break;

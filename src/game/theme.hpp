@@ -1,6 +1,7 @@
 #pragma once
 #include "core/rng.hpp"
 #include "core/types.hpp"
+#include "game/boss_patterns.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -788,6 +789,7 @@ inline Color boss_power_color(BossPower p) {
 // A boss is grown from its stage seed: silhouette, colours, face, armour and a set of powers.
 struct BossGenome {
     std::string name;
+    BossBody shape{BossBody::Brute};
     Color body{};
     Color accent{};
     int horns{2};
@@ -807,7 +809,7 @@ struct BossGenome {
     }
 };
 
-inline BossGenome make_boss(int key, bool mini) {
+inline BossGenome make_boss_genome(int key, bool mini) {
     // 20 handcrafted signature campaign bosses (+ 20 tailored mini-bosses), with procedural bosses for Endless (>20).
     if (key >= 1 && key <= 20) {
         auto mk = [](const char* name, Color body, Color acc, int horns, int eyes, int spikes, bool plates, bool crown,
@@ -985,6 +987,27 @@ inline BossGenome make_boss(int key, bool mini) {
         used[static_cast<size_t>(p)] = true;
         g.powers[static_cast<size_t>(i)] = p;
     }
+    return g;
+}
+
+// Each campaign boss owns a body that matches its name; endless bosses draw one from the seed.
+inline BossBody boss_body_for(int key, bool mini) {
+    using B = BossBody;
+    static constexpr std::array<BossBody, 20> full{B::Brute,   B::Serpent, B::Golem,   B::Demon,    B::Toad,
+                                                   B::Eye,     B::Stalker, B::Pharaoh, B::Demon,    B::Sovereign,
+                                                   B::Kraken,  B::Mech,    B::Lich,    B::Golem,    B::Mech,
+                                                   B::Serpent, B::Spider,  B::Lich,    B::Devourer, B::Sovereign};
+    static constexpr std::array<BossBody, 20> minis{B::Brute,   B::Stalker, B::Golem,   B::Demon,   B::Toad,
+                                                    B::Eye,     B::Stalker, B::Golem,   B::Demon,   B::Lich,
+                                                    B::Kraken,  B::Mech,    B::Lich,    B::Stalker, B::Mech,
+                                                    B::Serpent, B::Spider,  B::Stalker, B::Eye,     B::Devourer};
+    if (key >= 1 && key <= 20) return (mini ? minis : full)[static_cast<size_t>(key - 1)];
+    return static_cast<BossBody>((key * 5 + (mini ? 3 : 0)) % BOSS_BODY_COUNT);
+}
+
+inline BossGenome make_boss(int key, bool mini) {
+    BossGenome g = make_boss_genome(key, mini);
+    g.shape = boss_body_for(key, mini);
     return g;
 }
 

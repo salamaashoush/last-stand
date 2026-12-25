@@ -1,5 +1,7 @@
 #pragma once
 #include "game/cards.hpp"
+#include "game/oaths.hpp"
+#include "game/ranks.hpp"
 #include "game/turrets.hpp"
 #include "game/units.hpp"
 #include <algorithm>
@@ -191,6 +193,13 @@ inline std::string stage_reward_preview(int stage) {
     return out;
 }
 
+struct ChestPrize {
+    std::string label;
+    int gems{0};
+    UnitType unit{UnitType::Count};
+    bool jackpot{false};
+};
+
 struct MetaProgress {
     int gems{0};
     int unlocked_stage{1};
@@ -206,6 +215,12 @@ struct MetaProgress {
     float sfx_volume{0.8f};
     bool tutorial_done{false};
     DifficultyMode difficulty{DifficultyMode::Veteran};
+    int rank{1};
+    int rank_xp{0};
+    uint32_t relics_found{0};
+    OathMask sworn{0};
+    std::array<int, MAX_STAGE + 1> best_oaths{};
+    long long last_challenge_day{-1};
 
     int level(MetaId id) const { return levels[static_cast<size_t>(id)]; }
 
@@ -403,6 +418,65 @@ struct MetaProgress {
             }
         }
         return unlocked;
+    }
+
+    bool relic_found(RelicId id) const { return (relics_found >> static_cast<int>(id)) & 1u; }
+
+    // Returns every rank reached; each one pays its gems on the spot.
+    std::vector<int> add_rank_xp(int xp) {
+        std::vector<int> reached;
+        rank_xp += std::max(0, xp);
+        while (rank < MAX_RANK && rank_xp >= rank_xp_needed(rank)) {
+            rank_xp -= rank_xp_needed(rank);
+            rank++;
+            gems += rank_reward_gems(rank);
+            reached.push_back(rank);
+        }
+        return reached;
+    }
+
+    bool oaths_unlocked() const { return stat(Lifetime::StagesCleared) >= 2; }
+
+    bool record_oaths(int stage, int count) {
+        if (stage < 1 || stage > MAX_STAGE) return false;
+        auto& best = best_oaths[static_cast<size_t>(stage)];
+        if (count <= best) return false;
+        best = count;
+        return true;
+    }
+
+    bool challenge_available(long long today) const { return last_challenge_day != today; }
+
+    int claim_daily_challenge(long long today, int stage) {
+        if (!challenge_available(today)) return 0;
+        last_challenge_day = today;
+        int r = daily_challenge_reward(stage);
+        gems += r;
+        return r;
+    }
+
+    // Better stars and more oaths buy more prizes; the contents stay a surprise.
+    std::vector<ChestPrize> open_chest(int stage, int earned_stars, int sworn_oaths, Rng& rng) {
+        std::vector<ChestPrize> prizes;
+        int rolls = 1 + (earned_stars >= 3 ? 1 : 0) + (sworn_oaths >= 3 ? 1 : 0);
+        for (int i = 0; i < rolls; ++i) {
+            std::vector<UnitType> pool;
+            for (int u = 0; u < UNIT_COUNT; ++u) {
+                auto ut = static_cast<UnitType>(u);
+                if (owns(ut) && unit_level(ut) < UNIT_MAX_LEVEL) pool.push_back(ut);
+            }
+            if (!pool.empty() && rng.chance(0.22f)) {
+                UnitType u = pool[static_cast<size_t>(rng.range(0, static_cast<int>(pool.size()) - 1))];
+                unit_levels[static_cast<size_t>(u)]++;
+                prizes.push_back({std::format("{} LV {}", unit_def(u).name, unit_level(u)), 0, u, false});
+                continue;
+            }
+            bool jackpot = rng.chance(0.06f);
+            int amount = (12 + 5 * stage) * rng.range(70, 130) / 100 * (jackpot ? 6 : 1);
+            gems += amount;
+            prizes.push_back({std::format("{} GEMS", amount), amount, UnitType::Count, jackpot});
+        }
+        return prizes;
     }
 
     bool endless_unlocked() const { return stat(Lifetime::StagesCleared) >= 3; }
